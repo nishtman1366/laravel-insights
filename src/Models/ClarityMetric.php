@@ -19,6 +19,7 @@ class ClarityMetric extends Model
         'period_start',
         'period_end',
         'granularity',
+        'observation_window_days',
         'collected_at',
         'record_hash',
         'details',
@@ -28,6 +29,7 @@ class ClarityMetric extends Model
         'metric_value' => 'decimal:6',
         'period_start' => 'datetime',
         'period_end' => 'datetime',
+        'observation_window_days' => 'integer',
         'collected_at' => 'datetime',
     ];
 

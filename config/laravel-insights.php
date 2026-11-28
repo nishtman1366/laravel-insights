@@ -22,6 +22,22 @@ return [
         ],
     ],
 
+    'providers' => [
+        'clarity' => [
+            'host' => env('LARAVEL_INSIGHTS_CLARITY_HOST', 'https://www.clarity.ms'),
+            'endpoints' => [
+                'project_live_insights' => env(
+                    'LARAVEL_INSIGHTS_CLARITY_PROJECT_LIVE_INSIGHTS_ENDPOINT',
+                    '/export-data/api/v1/project-live-insights',
+                ),
+            ],
+            'request' => [
+                'timeout' => env('LARAVEL_INSIGHTS_CLARITY_TIMEOUT', 30),
+                'connect_timeout' => env('LARAVEL_INSIGHTS_CLARITY_CONNECT_TIMEOUT', 10),
+            ],
+        ],
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Analytics projects

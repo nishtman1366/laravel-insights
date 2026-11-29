@@ -2,7 +2,7 @@
 
 Laravel Insights is a reusable Laravel package for configuring and storing analytics from multiple websites, Microsoft Clarity instances, and PostHog instances.
 
-Phase 3 adds Microsoft Clarity Data Export API collection, normalization, persistence, and a reusable read API. PostHog collection is not implemented.
+Phase 3 adds Microsoft Clarity Data Export API collection, and Phase 4 adds PostHog Query API/HogQL collection, normalization, and persistence. The package does not provide application controllers, routes, dashboards, or frontend reporting.
 
 ## Installation
 
@@ -65,9 +65,20 @@ Project and provider-instance identifiers are stable application-defined keys. T
                 'enabled' => true,
                 'project_id' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_PROJECT_ID'),
                 'token' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_TOKEN'),
-                'host' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_HOST'),
+                'host' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_HOST', 'https://us.posthog.com'),
+                'request' => [
+                    'timeout' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_TIMEOUT', 30),
+                    'connect_timeout' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_CONNECT_TIMEOUT', 10),
+                ],
                 'endpoints' => [
-                    'query' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_QUERY_ENDPOINT'),
+                    'query' => env(
+                        'LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_QUERY_ENDPOINT',
+                        '/api/projects/{project_id}/query',
+                    ),
+                ],
+                'query' => [
+                    'name' => 'website-1-event-counts',
+                    'sql' => 'SELECT event, count() AS event_count FROM events GROUP BY event ORDER BY event_count DESC LIMIT 1000',
                 ],
             ],
         ],
@@ -75,7 +86,7 @@ Project and provider-instance identifiers are stable application-defined keys. T
 ],
 ```
 
-Any number of website keys and Clarity instance keys may be added. Clarity tokens remain configuration-only and are never stored in the database.
+Any number of website keys and Clarity or PostHog instance keys may be added. Provider tokens remain configuration-only and are never stored in the database.
 
 Package-level Clarity defaults are configured under `providers.clarity`:
 
@@ -98,6 +109,10 @@ Package-level Clarity defaults are configured under `providers.clarity`:
 ```
 
 An individual instance may override `host`, `endpoints`, and `request` settings. Clarity authentication uses `Authorization: Bearer <token>`.
+
+PostHog defaults are configured under `providers.posthog`. The default host is the US region; use `https://eu.posthog.com` for an EU project or the configured self-hosted domain. The Query API endpoint is `/api/projects/{project_id}/query`.
+
+PostHog private analytics queries require a Personal API Key (`phx_...`) with the `query:read` scope, or another PostHog credential explicitly permitted to use the Query API. A project token (`phc_...`) is intended for public event ingestion and is not sufficient for this private query integration. The token is sent only as `Authorization: Bearer <token>` and is never persisted or included in package exception messages.
 
 ## Clarity collection API
 
@@ -141,6 +156,47 @@ Clarity's response is a list of metric groups containing `metricName` and `infor
 Response dimension keys are matched case-insensitively, so `URL`, `Url`, and other capitalization variants resolve to the requested `URL` dimension. Null, empty, or absent requested dimensions are represented as empty components in the normalized dimension key; they are not converted to the strings `null`, `undefined`, or `unknown`, and they do not invalidate an otherwise valid metric row.
 
 The implementation makes one API request per `collect()` call. It does not loop over dimensions or paginate. It records request metadata and skips an identical successful request already made for the same provider instance on the current UTC day. It also refuses to send a request after ten requests have been recorded for that provider instance on the current UTC day.
+
+## PostHog collection API
+
+PostHog collection uses the documented Query API endpoint with a `HogQLQuery` request. The public package API is intentionally small:
+
+```php
+use Nishtman\LaravelInsights\InsightsManager;
+
+$result = app(InsightsManager::class)
+    ->website('website_1')
+    ->posthog('main')
+    ->collect();
+```
+
+The host application may provide a bounded, configured query when a different event breakdown is required:
+
+```php
+use Nishtman\LaravelInsights\Providers\PostHog\Http\PostHogRequest;
+
+$result = app(InsightsManager::class)
+    ->website('website_1')
+    ->posthog('main')
+    ->collect(new PostHogRequest(
+        'SELECT event, count() AS event_count FROM events GROUP BY event ORDER BY event_count DESC LIMIT 1000',
+        'event-counts',
+    ));
+```
+
+The default query is a one-day rolling collection query. Collection stores the configured period window, collection timestamp, query hash, and synchronization status; it is not a reporting/date-filter API. A successful identical query is skipped for the same provider instance on the same UTC day, and the default query is bounded to 1,000 rows. Failed queries are recorded as failed synchronization runs and are never treated as empty results.
+
+The normalized PostHog metrics are:
+
+| Metric | Meaning |
+| --- | --- |
+| `event_count` | Count returned by the query for an event/dimension row. `count()` and `event_count` aliases are supported. |
+| `pageviews` | A derived metric for a row whose event is exactly `$pageview`; it has the same count as that row. |
+| `unique_users` | A distinct-user metric only when the query explicitly returns a supported alias such as `unique_users`; the package does not infer it from event counts. |
+
+Non-metric query columns become dimensions. The normalizer recognizes `event`, `event_name`, `$current_url`/`current_url`/`url`, `host`, `browser`, `os`, and `device_type` (with canonical keys such as `event`, `url`, `host`, `browser`, `os`, and `device`). Null, empty, and missing values remain empty dimension components; the package does not invent `unknown` or `null` values. PostHog-specific query metadata is stored in `insights_posthog_metrics`, while common metrics are stored in `insights_metric_records`.
+
+PostHog Query API rate limits, personal-key read budgets, query cost, and project permissions remain provider-controlled. The package does not retry or fan out across dimensions automatically. See [the PostHog API documentation](https://posthog.com/docs/api), [Query API/HogQL documentation](https://posthog.com/docs/sql), and [API scopes](https://posthog.com/docs/api/scopes) when selecting a token and query.
 
 ## Clarity snapshot limitations
 
@@ -210,4 +266,4 @@ Future collection components are expected to:
 5. Use deterministic record identities to make retries idempotent.
 6. Complete the `SyncRun` with collected ranges, counters, timestamps, and errors.
 
-Clarity collection is implemented in Phase 3. Scheduling, PostHog collection, reporting, and dashboard implementation remain outside this phase.
+Clarity collection is implemented in Phase 3 and PostHog collection in Phase 4. Scheduling, reporting, and dashboard implementation remain outside this package.

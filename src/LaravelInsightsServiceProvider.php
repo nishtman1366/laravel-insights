@@ -11,9 +11,15 @@ use Nishtman\LaravelInsights\Providers\Clarity\Data\ClarityResponseNormalizer;
 use Nishtman\LaravelInsights\Providers\Clarity\ClarityProvider;
 use Nishtman\LaravelInsights\Providers\Clarity\Http\ClarityClient;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogProvider;
+use Nishtman\LaravelInsights\Providers\PostHog\PostHogConnectionResolver;
+use Nishtman\LaravelInsights\Providers\PostHog\Http\PostHogClient;
+use Nishtman\LaravelInsights\Providers\PostHog\Data\PostHogPersistence;
+use Nishtman\LaravelInsights\Providers\PostHog\Data\PostHogResponseNormalizer;
+use Nishtman\LaravelInsights\Providers\PostHog\PostHogCollector;
 use Nishtman\LaravelInsights\Support\AnalyticsProviderRegistry;
 use Nishtman\LaravelInsights\Support\ConfigAnalyticsConfiguration;
 use Nishtman\LaravelInsights\Support\RecordIdentity;
+use Nishtman\LaravelInsights\Support\MetricRecordWriter;
 
 final class LaravelInsightsServiceProvider extends ServiceProvider
 {
@@ -36,12 +42,18 @@ final class LaravelInsightsServiceProvider extends ServiceProvider
         });
 
         $this->app->singleton(RecordIdentity::class);
+        $this->app->singleton(MetricRecordWriter::class);
 
         $this->app->singleton(ClarityConnectionResolver::class);
         $this->app->singleton(ClarityClient::class);
         $this->app->singleton(ClarityResponseNormalizer::class);
         $this->app->singleton(ClarityPersistence::class);
         $this->app->singleton(ClarityCollector::class);
+        $this->app->singleton(PostHogConnectionResolver::class);
+        $this->app->singleton(PostHogClient::class);
+        $this->app->singleton(PostHogResponseNormalizer::class);
+        $this->app->singleton(PostHogPersistence::class);
+        $this->app->singleton(PostHogCollector::class);
         $this->app->singleton(InsightsManager::class);
     }
 

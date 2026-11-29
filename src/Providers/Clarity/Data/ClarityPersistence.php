@@ -2,14 +2,12 @@
 
 namespace Nishtman\LaravelInsights\Providers\Clarity\Data;
 
-use DateTimeImmutable;
-use DateTimeZone;
 use Illuminate\Database\DatabaseManager;
 use Nishtman\LaravelInsights\Exceptions\ClarityPersistenceException;
 use Nishtman\LaravelInsights\Models\ClarityMetric;
-use Nishtman\LaravelInsights\Models\MetricRecord;
-use Nishtman\LaravelInsights\Models\Page;
 use Nishtman\LaravelInsights\Providers\Clarity\ClarityConnection;
+use Nishtman\LaravelInsights\Support\MetricRecordData;
+use Nishtman\LaravelInsights\Support\MetricRecordWriter;
 use Nishtman\LaravelInsights\Support\RecordIdentity;
 use JsonException;
 use Throwable;
@@ -19,8 +17,12 @@ final class ClarityPersistence
     public function __construct(
         private readonly DatabaseManager $database,
         private readonly RecordIdentity $recordIdentity,
+        ?MetricRecordWriter $writer = null,
     ) {
+        $this->writer = $writer ?? new MetricRecordWriter($recordIdentity);
     }
+
+    private readonly MetricRecordWriter $writer;
 
     public function persist(
         ClarityConnection $connection,
@@ -33,43 +35,31 @@ final class ClarityPersistence
                 $providerRecordsCreated = 0;
                 $providerRecordsUpdated = 0;
 
-                foreach ($data->metrics as $metric) {
-                    $pageId = $this->pageId($connection, $metric);
-                    $recordHash = $this->recordIdentity->hash(
-                        $metric->metricKey,
-                        $metric->dimensionType,
-                        $metric->dimensionKey,
-                        $metric->scopeKey,
-                        'rolling',
-                        $data->periodStart,
-                        $data->periodEnd,
-                        $data->observationWindowDays,
-                    );
+                $common = $this->writer->write(
+                    website: $connection->website,
+                    providerInstance: $connection->providerInstance,
+                    metrics: array_map(
+                        static fn (NormalizedMetric $metric): MetricRecordData => new MetricRecordData(
+                            metricKey: $metric->metricKey,
+                            value: $metric->value,
+                            dimensionType: $metric->dimensionType,
+                            dimensionKey: $metric->dimensionKey,
+                            dimensionLabel: $metric->dimensionLabel,
+                            scopeKey: $metric->scopeKey,
+                            pageUrl: $metric->pageUrl,
+                            pageTitle: $metric->pageTitle,
+                        ),
+                        $data->metrics,
+                    ),
+                    periodStart: $data->periodStart,
+                    periodEnd: $data->periodEnd,
+                    collectedAt: $data->collectedAt,
+                    granularity: 'rolling',
+                    observationWindowDays: $data->observationWindowDays,
+                );
 
-                    $record = MetricRecord::query()->updateOrCreate(
-                        [
-                            'provider_instance_id' => $connection->providerInstance->getKey(),
-                            'record_hash' => $recordHash,
-                        ],
-                        [
-                            'website_id' => $connection->website->getKey(),
-                            'page_id' => $pageId,
-                            'metric_key' => $metric->metricKey,
-                            'dimension_type' => $metric->dimensionType,
-                            'dimension_key' => $metric->dimensionKey,
-                            'dimension_label' => $metric->dimensionLabel,
-                            'scope_key' => $metric->scopeKey,
-                            'metric_value' => $metric->value,
-                            'period_start' => $data->periodStart,
-                            'period_end' => $data->periodEnd,
-                            'granularity' => 'rolling',
-                            'observation_window_days' => $data->observationWindowDays,
-                            'collected_at' => $data->collectedAt,
-                        ],
-                    );
-
-                    $record->wasRecentlyCreated ? $recordsCreated++ : $recordsUpdated++;
-                }
+                $recordsCreated = $common->recordsCreated;
+                $recordsUpdated = $common->recordsUpdated;
 
                 foreach ($data->providerMetrics as $metric) {
                     $recordHash = $this->recordIdentity->hash(
@@ -120,30 +110,6 @@ final class ClarityPersistence
                 previous: $exception,
             );
         }
-    }
-
-    private function pageId(ClarityConnection $connection, NormalizedMetric $metric): ?int
-    {
-        if ($metric->pageUrl === null) {
-            return null;
-        }
-
-        $normalizedAt = new DateTimeImmutable('now', new DateTimeZone('UTC'));
-
-        $page = Page::query()->firstOrNew([
-            'website_id' => $connection->website->getKey(),
-            'url_hash' => hash('sha256', $metric->pageUrl),
-        ]);
-        $page->canonical_url = $metric->pageUrl;
-        $page->normalized_at = $normalizedAt;
-
-        if ($metric->pageTitle !== null) {
-            $page->title = $metric->pageTitle;
-        }
-
-        $page->save();
-
-        return (int) $page->getKey();
     }
 
     private function details(NormalizedProviderMetric $metric): string

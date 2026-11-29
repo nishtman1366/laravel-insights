@@ -8,6 +8,8 @@ final readonly class NormalizedPostHogData
 {
     /**
      * @param list<NormalizedPostHogMetric> $metrics
+     * @param list<string> $columns
+     * @param list<array<string, mixed>> $rows
      */
     public function __construct(
         public array $metrics,
@@ -15,6 +17,8 @@ final readonly class NormalizedPostHogData
         public DateTimeImmutable $periodEnd,
         public DateTimeImmutable $collectedAt,
         public int $rowCount,
+        public array $columns = [],
+        public array $rows = [],
     ) {
     }
 }

@@ -8,6 +8,7 @@ use Nishtman\LaravelInsights\Providers\Clarity\ClarityConnectionResolver;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogAnalytics;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogCollector;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogConnectionResolver;
+use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPresetCatalog;
 
 final class WebsiteAnalytics
 {
@@ -17,6 +18,7 @@ final class WebsiteAnalytics
         private readonly ClarityCollector $clarityCollector,
         private readonly PostHogConnectionResolver $postHogConnections,
         private readonly PostHogCollector $postHogCollector,
+        private readonly PostHogPresetCatalog $postHogPresetCatalog,
     ) {
     }
 
@@ -35,6 +37,7 @@ final class WebsiteAnalytics
         return new PostHogAnalytics(
             connection: $this->postHogConnections->resolve($this->websiteKey, $instanceKey),
             collector: $this->postHogCollector,
+            presetCatalog: $this->postHogPresetCatalog,
             websiteKey: $this->websiteKey,
             instanceKey: $instanceKey,
         );

@@ -14,6 +14,7 @@ final readonly class PostHogConnection
         public Website $website,
         public ProviderInstance $providerInstance,
         public array $configuration,
+        public string $instanceKey,
     ) {
     }
 }

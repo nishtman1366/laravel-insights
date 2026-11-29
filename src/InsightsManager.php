@@ -6,6 +6,7 @@ use Nishtman\LaravelInsights\Providers\Clarity\ClarityCollector;
 use Nishtman\LaravelInsights\Providers\Clarity\ClarityConnectionResolver;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogCollector;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogConnectionResolver;
+use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPresetCatalog;
 
 final class InsightsManager
 {
@@ -14,6 +15,7 @@ final class InsightsManager
         private readonly ClarityCollector $clarityCollector,
         private readonly PostHogConnectionResolver $postHogConnections,
         private readonly PostHogCollector $postHogCollector,
+        private readonly PostHogPresetCatalog $postHogPresetCatalog,
     ) {
     }
 
@@ -25,6 +27,7 @@ final class InsightsManager
             clarityCollector: $this->clarityCollector,
             postHogConnections: $this->postHogConnections,
             postHogCollector: $this->postHogCollector,
+            postHogPresetCatalog: $this->postHogPresetCatalog,
         );
     }
 }

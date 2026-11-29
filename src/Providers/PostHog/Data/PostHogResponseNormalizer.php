@@ -45,6 +45,7 @@ final class PostHogResponseNormalizer
         }
 
         $metrics = [];
+        $normalizedRows = [];
 
         foreach ($rows as $rowIndex => $row) {
             $associativeRow = $this->row($row, $columns, $rowIndex);
@@ -73,6 +74,7 @@ final class PostHogResponseNormalizer
                 $numericMetricCount++;
                 $metrics[] = $this->metric(
                     metricKey: $metricKey,
+                    sourceField: (string) $field,
                     value: $value,
                     dimensions: $dimensions,
                     row: $associativeRow,
@@ -82,6 +84,7 @@ final class PostHogResponseNormalizer
                 if ($metricKey === 'event_count' && ($this->value($associativeRow, ['event', 'event_name']) === '$pageview')) {
                     $metrics[] = $this->metric(
                         metricKey: 'pageviews',
+                        sourceField: 'pageviews',
                         value: $value,
                         dimensions: $dimensions,
                         row: $associativeRow,
@@ -95,6 +98,8 @@ final class PostHogResponseNormalizer
                     sprintf('PostHog Query API row %d contains no supported numeric metric.', $rowIndex),
                 );
             }
+
+            $normalizedRows[] = $this->normalizedRow($associativeRow);
         }
 
         return new NormalizedPostHogData(
@@ -103,6 +108,8 @@ final class PostHogResponseNormalizer
             periodEnd: $periodEnd,
             collectedAt: $collectedAt,
             rowCount: count($rows),
+            columns: $columns,
+            rows: $normalizedRows,
         );
     }
 
@@ -201,6 +208,7 @@ final class PostHogResponseNormalizer
      */
     private function metric(
         string $metricKey,
+        string $sourceField,
         int|float $value,
         array $dimensions,
         array $row,
@@ -220,6 +228,7 @@ final class PostHogResponseNormalizer
             metadata: [
                 'query_name' => $request->name,
                 'query' => $request->query,
+                'source_field' => $sourceField,
                 'columns' => array_keys($row),
                 'dimensions' => $dimensions,
             ],
@@ -230,10 +239,35 @@ final class PostHogResponseNormalizer
     {
         return match (strtolower(trim($field))) {
             'event_count', 'count', 'count()' => 'event_count',
-            'pageviews', 'page_views', 'page_view_count' => 'pageviews',
+            'pageviews', 'page_views', 'page_view_count', 'views_count', 'total_pageviews' => 'pageviews',
             'unique_users', 'unique_visitors', 'distinct_users', 'count_distinct_users' => 'unique_users',
+            'sessions', 'total_sessions' => 'sessions',
+            'pages_per_session' => 'pages_per_session',
+            'new_users', 'new_visitors' => 'new_visitors',
+            'returning_users', 'returning_visitors' => 'returning_visitors',
             default => null,
         };
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function normalizedRow(array $row): array
+    {
+        foreach ($row as $field => $value) {
+            if ($this->metricKey((string) $field) === null || $value === null || $value === '') {
+                continue;
+            }
+
+            $numeric = $this->numericValue($value);
+
+            if ($numeric !== null) {
+                $row[$field] = $numeric;
+            }
+        }
+
+        return $row;
     }
 
     private function isTechnicalField(string $field): bool

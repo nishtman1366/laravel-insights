@@ -5,6 +5,7 @@ namespace Nishtman\LaravelInsights\Providers\PostHog\Data;
 use Illuminate\Database\DatabaseManager;
 use Nishtman\LaravelInsights\Exceptions\PostHogPersistenceException;
 use Nishtman\LaravelInsights\Models\PostHogMetric;
+use Nishtman\LaravelInsights\Models\SyncRun;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogConnection;
 use Nishtman\LaravelInsights\Support\MetricRecordData;
 use Nishtman\LaravelInsights\Support\MetricRecordWriter;
@@ -101,15 +102,113 @@ final class PostHogPersistence
         }
     }
 
+    /**
+     * Reconstruct the normalized tabular rows for a completed query without
+     * making another provider request. This is used when idempotency skips a
+     * repeated preset execution on the same UTC day.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function cachedRows(
+        PostHogConnection $connection,
+        SyncRun $syncRun,
+    ): array {
+        try {
+            if ($syncRun->collected_start === null || $syncRun->collected_end === null) {
+                return [];
+            }
+
+            $records = PostHogMetric::query()
+                ->where('provider_instance_id', $connection->providerInstance->getKey())
+                ->where('query_hash', $this->queryHash($syncRun))
+                ->where('period_start', $syncRun->collected_start)
+                ->where('period_end', $syncRun->collected_end)
+                ->orderBy('id')
+                ->get();
+
+            $rows = [];
+
+            foreach ($records as $record) {
+                $metadata = json_decode((string) $record->metadata, true);
+
+                if (! is_array($metadata)) {
+                    continue;
+                }
+
+                $dimensions = $metadata['dimensions'] ?? [];
+                $sourceField = $metadata['source_field'] ?? $metadata['metric_key'] ?? null;
+
+                if (! is_array($dimensions) || ! is_string($sourceField) || trim($sourceField) === '') {
+                    continue;
+                }
+
+                $rowKey = (string) $record->dimension_key;
+
+                if (! isset($rows[$rowKey])) {
+                    $rows[$rowKey] = $dimensions;
+                }
+
+                $rows[$rowKey][$sourceField] = $this->numericValue(
+                    $record->metric_value,
+                    $sourceField,
+                );
+            }
+
+            return array_values($rows);
+        } catch (Throwable $exception) {
+            throw new PostHogPersistenceException(
+                'A completed PostHog result could not be reconstructed from provider storage.',
+                previous: $exception,
+            );
+        }
+    }
+
+    private function queryHash(SyncRun $syncRun): string
+    {
+        $metadata = json_decode((string) $syncRun->request_dimensions, true);
+        $queryHash = is_array($metadata) ? ($metadata['query_hash'] ?? null) : null;
+
+        if (! is_string($queryHash) || trim($queryHash) === '') {
+            throw new PostHogPersistenceException(
+                'The completed PostHog synchronization run does not contain a query hash.',
+            );
+        }
+
+        return $queryHash;
+    }
+
+    private function numericValue(mixed $value, string $sourceField): int|float|null
+    {
+        if (is_int($value) || is_float($value)) {
+            return $value;
+        }
+
+        if (! is_string($value) || trim($value) === '' || ! is_numeric(trim($value))) {
+            return null;
+        }
+
+        $value = trim($value);
+
+        if (in_array(strtolower($sourceField), ['pages_per_session', 'bounce_rate'], true)) {
+            return (float) $value;
+        }
+
+        return preg_match('/^-?\d+(?:\.0+)?$/', $value) === 1
+            ? (int) (float) $value
+            : (float) $value;
+    }
+
     private function metadata(NormalizedPostHogMetric $metric, string $queryHash): string
     {
         try {
             return json_encode([
                 'query_hash' => $queryHash,
                 'metric_key' => $metric->metricKey,
+                'source_field' => $metric->metadata['source_field'] ?? null,
                 'dimensions' => $metric->metadata['dimensions'] ?? [],
                 'source' => 'posthog_query_api',
                 'query_name' => $metric->metadata['query_name'] ?? null,
+                'query' => $metric->metadata['query'] ?? null,
             ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         } catch (Throwable $exception) {
             throw new PostHogPersistenceException(

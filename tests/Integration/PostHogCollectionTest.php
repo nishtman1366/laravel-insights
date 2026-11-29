@@ -19,6 +19,8 @@ use Nishtman\LaravelInsights\Providers\PostHog\Data\PostHogResponseNormalizer;
 use Nishtman\LaravelInsights\Providers\PostHog\Http\PostHogClient;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogCollector;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogConnectionResolver;
+use Nishtman\LaravelInsights\Providers\PostHog\PostHogAnalytics;
+use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPresetCatalog;
 use Nishtman\LaravelInsights\Support\ConfigAnalyticsConfiguration;
 use Nishtman\LaravelInsights\Support\MetricRecordWriter;
 use Nishtman\LaravelInsights\Support\RecordIdentity;
@@ -150,6 +152,204 @@ final class PostHogCollectionTest extends TestCase
         } catch (PostHogRateLimitException) {
             self::assertSame('rate_limited', SyncRun::query()->value('status'));
         }
+    }
+
+    #[Test]
+    public function it_executes_a_preset_through_the_existing_collection_pipeline(): void
+    {
+        $captured = null;
+        $this->http = new Factory();
+        $this->http->fake(function ($request) use (&$captured) {
+            $captured = $request;
+
+            return Factory::response([
+                'columns' => ['total_pageviews', 'unique_visitors', 'total_sessions', 'pages_per_session'],
+                'results' => [['12', '8', '6', '2.0']],
+            ]);
+        });
+
+        $config = $this->app->make('config');
+        $analyticsConfiguration = new ConfigAnalyticsConfiguration($config);
+        $resolver = new PostHogConnectionResolver($analyticsConfiguration, $config);
+        $connection = $resolver->resolve('site_a', 'main');
+        $analytics = new PostHogAnalytics(
+            connection: $connection,
+            collector: $this->collector(),
+            presetCatalog: new PostHogPresetCatalog(),
+            websiteKey: 'site_a',
+            instanceKey: 'main',
+        );
+
+        $result = $analytics->preset('overall_traffic')->collect();
+
+        self::assertSame(
+            'https://eu.posthog.com/api/projects/123/query',
+            $captured->url(),
+        );
+        self::assertStringContainsString("properties.\$host = 'site-a.test'", $captured->data()['query']['query']);
+        self::assertSame('overall_traffic', $result->preset->id);
+        self::assertSame([
+            'total_pageviews' => 12,
+            'unique_visitors' => 8,
+            'total_sessions' => 6,
+            'pages_per_session' => 2.0,
+        ], $result->rows()[0]);
+        self::assertSame('completed', $result->collection->syncRun->status);
+        self::assertSame(4, MetricRecord::query()->count());
+    }
+
+    #[Test]
+    public function it_returns_cached_rows_when_a_preset_is_skipped_idempotently(): void
+    {
+        $this->http = new Factory();
+        $this->http->fake(fn () => Factory::response([
+            'columns' => ['total_pageviews', 'unique_visitors', 'total_sessions', 'pages_per_session'],
+            'results' => [['12', '8', '6', '2.0']],
+        ]));
+
+        $config = $this->app->make('config');
+        $analyticsConfiguration = new ConfigAnalyticsConfiguration($config);
+        $resolver = new PostHogConnectionResolver($analyticsConfiguration, $config);
+        $connection = $resolver->resolve('site_a', 'main');
+        $analytics = new PostHogAnalytics(
+            connection: $connection,
+            collector: $this->collector(),
+            presetCatalog: new PostHogPresetCatalog(),
+            websiteKey: 'site_a',
+            instanceKey: 'main',
+        );
+
+        $first = $analytics->preset('overall_traffic')->collect();
+        $second = $analytics->preset('overall_traffic')->collect();
+
+        self::assertFalse($first->skipped());
+        self::assertTrue($second->skipped());
+        self::assertSame($first->rows(), $second->rows());
+        self::assertSame(4, MetricRecord::query()->count());
+        self::assertSame(4, PostHogMetric::query()->count());
+    }
+
+    #[Test]
+    public function a_new_collection_period_stores_changed_preset_values_as_a_new_snapshot(): void
+    {
+        $this->http = new Factory();
+        $this->http->fakeSequence()
+            ->push([
+                'columns' => ['total_pageviews', 'unique_visitors', 'total_sessions', 'pages_per_session'],
+                'results' => [['12', '8', '6', '2.0']],
+            ])
+            ->push([
+                'columns' => ['total_pageviews', 'unique_visitors', 'total_sessions', 'pages_per_session'],
+                'results' => [['20', '11', '9', '2.22']],
+            ])
+            ->push([
+                'columns' => ['total_pageviews', 'unique_visitors', 'total_sessions', 'pages_per_session'],
+                'results' => [['30', '14', '12', '2.5']],
+            ]);
+
+        $config = $this->app->make('config');
+        $analyticsConfiguration = new ConfigAnalyticsConfiguration($config);
+        $resolver = new PostHogConnectionResolver($analyticsConfiguration, $config);
+        $connection = $resolver->resolve('site_a', 'main');
+        $analytics = new PostHogAnalytics(
+            connection: $connection,
+            collector: $this->collector(),
+            presetCatalog: new PostHogPresetCatalog(),
+            websiteKey: 'site_a',
+            instanceKey: 'main',
+        );
+
+        $first = $analytics->preset('overall_traffic')->collect();
+        SyncRun::query()->update(['started_at' => new \DateTimeImmutable('yesterday')]);
+        $updated = $analytics->preset('overall_traffic')->collect();
+        self::assertSame(20, $updated->rows()[0]['total_pageviews']);
+        self::assertSame(4, MetricRecord::query()->count());
+
+        $config->set('laravel-insights.providers.posthog.collection.period_days', 2);
+        $connectionForSecondPeriod = (new PostHogConnectionResolver($analyticsConfiguration, $config))
+            ->resolve('site_a', 'main');
+        $analyticsForSecondPeriod = new PostHogAnalytics(
+            connection: $connectionForSecondPeriod,
+            collector: $this->collector(),
+            presetCatalog: new PostHogPresetCatalog(),
+            websiteKey: 'site_a',
+            instanceKey: 'main',
+        );
+        $second = $analyticsForSecondPeriod->preset('overall_traffic')->collect();
+
+        self::assertSame(12, $first->rows()[0]['total_pageviews']);
+        self::assertSame(30, $second->rows()[0]['total_pageviews']);
+        self::assertSame(8, MetricRecord::query()->count());
+        self::assertSame(8, PostHogMetric::query()->count());
+    }
+
+    #[Test]
+    public function an_empty_preset_result_completes_without_creating_metric_records(): void
+    {
+        $this->http = new Factory();
+        $this->http->fake(fn () => Factory::response([
+            'columns' => ['page_path', 'views_count', 'unique_users'],
+            'results' => [],
+        ]));
+
+        $config = $this->app->make('config');
+        $analyticsConfiguration = new ConfigAnalyticsConfiguration($config);
+        $resolver = new PostHogConnectionResolver($analyticsConfiguration, $config);
+        $connection = $resolver->resolve('site_a', 'main');
+        $analytics = new PostHogAnalytics(
+            connection: $connection,
+            collector: $this->collector(),
+            presetCatalog: new PostHogPresetCatalog(),
+            websiteKey: 'site_a',
+            instanceKey: 'main',
+        );
+
+        $result = $analytics->preset('most_visited_pages')->collect();
+
+        self::assertSame([], $result->rows());
+        self::assertSame('completed', $result->collection->syncRun->status);
+        self::assertSame(0, MetricRecord::query()->count());
+        self::assertSame(0, PostHogMetric::query()->count());
+    }
+
+    #[Test]
+    public function preset_snapshots_do_not_overwrite_existing_custom_query_records(): void
+    {
+        $this->http = new Factory();
+        $this->http->fakeSequence()
+            ->push([
+                'columns' => ['event', 'current_url', 'event_count'],
+                'results' => [
+                    ['$pageview', 'https://site-a.test/home', '12'],
+                    ['signup', null, 3],
+                ],
+            ])
+            ->push([
+                'columns' => ['total_pageviews', 'unique_visitors', 'total_sessions', 'pages_per_session'],
+                'results' => [['12', '8', '6', '2.0']],
+            ]);
+
+        $collector = $this->collector();
+        $collector->collect('site_a', 'main');
+        $customHashes = MetricRecord::query()->pluck('record_hash')->all();
+
+        $config = $this->app->make('config');
+        $analyticsConfiguration = new ConfigAnalyticsConfiguration($config);
+        $connection = (new PostHogConnectionResolver($analyticsConfiguration, $config))
+            ->resolve('site_a', 'main');
+        $analytics = new PostHogAnalytics(
+            connection: $connection,
+            collector: $this->collector(),
+            presetCatalog: new PostHogPresetCatalog(),
+            websiteKey: 'site_a',
+            instanceKey: 'main',
+        );
+
+        $analytics->preset('overall_traffic')->collect();
+
+        self::assertCount(3, $customHashes);
+        self::assertSame(7, MetricRecord::query()->count());
+        self::assertSame(3, MetricRecord::query()->whereIn('record_hash', $customHashes)->count());
     }
 
     private function collector(): PostHogCollector

@@ -53,6 +53,7 @@ final class PostHogCollector
                     data: null,
                     persistence: null,
                     skipped: true,
+                    cachedRows: $this->persistence->cachedRows($connection, $existing),
                 );
             }
 

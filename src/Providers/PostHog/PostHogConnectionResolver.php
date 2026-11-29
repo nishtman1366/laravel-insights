@@ -54,6 +54,7 @@ final class PostHogConnectionResolver
             is_array($defaults) ? $defaults : [],
             $instance,
         );
+        $resolvedConfiguration['website_host'] = $this->websiteHost($project, $instance);
 
         try {
             $website = Website::query()->firstOrNew(['key' => $websiteKey]);
@@ -83,7 +84,47 @@ final class PostHogConnectionResolver
             );
         }
 
-        return new PostHogConnection($website, $provider, $resolvedConfiguration);
+        return new PostHogConnection(
+            website: $website,
+            providerInstance: $provider,
+            configuration: $resolvedConfiguration,
+            instanceKey: $instanceKey,
+        );
+    }
+
+    /**
+     * Presets filter PostHog events by the host captured in properties.$host.
+     * Prefer an explicit provider-instance override, then the existing website
+     * project URL; no provider or application domain is hardcoded here.
+     *
+     * @param array<string, mixed> $project
+     * @param array<string, mixed> $instance
+     */
+    private function websiteHost(array $project, array $instance): ?string
+    {
+        $configured = $instance['website_host'] ?? $project['website_host'] ?? null;
+
+        if (is_string($configured) && trim($configured) !== '') {
+            return trim($configured);
+        }
+
+        $url = $project['url'] ?? null;
+
+        if (! is_string($url) || trim($url) === '') {
+            return null;
+        }
+
+        $parts = parse_url(trim($url));
+
+        if (is_array($parts) && ! isset($parts['host'])) {
+            $parts = parse_url('//'.ltrim(trim($url), '/'));
+        }
+
+        if ($parts === false || ! is_string($parts['host'] ?? null) || trim($parts['host']) === '') {
+            return null;
+        }
+
+        return trim($parts['host']);
     }
 
     /**

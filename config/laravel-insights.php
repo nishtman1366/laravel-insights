@@ -105,6 +105,8 @@ return [
         //             'project_id' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_PROJECT_ID'),
         //             'token' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_TOKEN'),
         //             'host' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_HOST'),
+        //             // Optional when the project URL is not the host stored in PostHog.
+        //             'website_host' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_WEBSITE_HOST'),
         //             'request' => [
         //                 'timeout' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_TIMEOUT', 30),
         //                 'connect_timeout' => env('LARAVEL_INSIGHTS_POSTHOG_WEBSITE_1_MAIN_CONNECT_TIMEOUT', 10),

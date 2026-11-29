@@ -88,4 +88,40 @@ final class PostHogResponseNormalizerTest extends TestCase
             new DateTimeImmutable(),
         );
     }
+
+    #[Test]
+    public function it_preserves_preset_output_aliases_and_empty_results(): void
+    {
+        $normalizer = new PostHogResponseNormalizer();
+        $request = new PostHogRequest('SELECT ...');
+        $start = new DateTimeImmutable('2026-01-03 00:00:00', new DateTimeZone('UTC'));
+        $end = new DateTimeImmutable('2026-01-04 00:00:00', new DateTimeZone('UTC'));
+
+        $empty = $normalizer->normalize(
+            ['columns' => ['page_path', 'views_count', 'unique_users'], 'results' => []],
+            $request,
+            $start,
+            $end,
+        );
+        self::assertSame([], $empty->rows);
+        self::assertSame([], $empty->metrics);
+
+        $data = $normalizer->normalize(
+            [
+                'columns' => ['page_path', 'views_count', 'unique_users'],
+                'results' => [['/home', '10', '7']],
+            ],
+            $request,
+            $start,
+            $end,
+        );
+
+        self::assertSame([
+            'page_path' => '/home',
+            'views_count' => 10,
+            'unique_users' => 7,
+        ], $data->rows[0]);
+        self::assertSame('pageviews', $data->metrics[0]->metricKey);
+        self::assertSame('unique_users', $data->metrics[1]->metricKey);
+    }
 }

@@ -32,6 +32,8 @@ Traffic sources, page metrics, browser/device values, geographic values, and beh
 
 Every metric record stores both the represented interval (`period_start` and `period_end`) and the collection timestamp (`collected_at`). `granularity` is a portable string such as `hourly`, `daily`, `weekly`, `monthly`, or `custom`.
 
+Clarity rolling snapshots additionally store `observation_window_days` with values 1, 2, or 3 and use `granularity = rolling`. The value is part of the record identity so overlapping one-day and three-day snapshots are not confused with exact daily records.
+
 This allows a provider response covering a rolling period to be distinguished from an exact calendar-day response. Timezone conversion belongs to the future normalization layer; the database does not assume UTC or a provider-specific timezone.
 
 ## Idempotency
@@ -42,7 +44,7 @@ This allows a provider response covering a rolling period to be distinguished fr
 
 ## Synchronization metadata
 
-`insights_sync_runs` records requested and successfully collected ranges, lifecycle timestamps, request/record counters, retry count, and error information. It is history, not a scheduler. `last_successful_sync_at` on the provider-instance record is a denormalized lookup value reserved for future synchronization code to maintain.
+`insights_sync_runs` records requested and successfully collected ranges, lifecycle timestamps, request signature, Clarity request window/dimensions, request/record counters, retry count, and error information. It is history, not a scheduler. `last_successful_sync_at` on the provider-instance record is a denormalized lookup value maintained after a successful Clarity collection.
 
 ## Raw data policy
 

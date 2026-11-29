@@ -4,7 +4,12 @@ namespace Nishtman\LaravelInsights;
 
 use Illuminate\Support\ServiceProvider;
 use Nishtman\LaravelInsights\Contracts\AnalyticsConfiguration;
+use Nishtman\LaravelInsights\Providers\Clarity\ClarityCollector;
+use Nishtman\LaravelInsights\Providers\Clarity\ClarityConnectionResolver;
+use Nishtman\LaravelInsights\Providers\Clarity\Data\ClarityPersistence;
+use Nishtman\LaravelInsights\Providers\Clarity\Data\ClarityResponseNormalizer;
 use Nishtman\LaravelInsights\Providers\Clarity\ClarityProvider;
+use Nishtman\LaravelInsights\Providers\Clarity\Http\ClarityClient;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogProvider;
 use Nishtman\LaravelInsights\Support\AnalyticsProviderRegistry;
 use Nishtman\LaravelInsights\Support\ConfigAnalyticsConfiguration;
@@ -31,6 +36,13 @@ final class LaravelInsightsServiceProvider extends ServiceProvider
         });
 
         $this->app->singleton(RecordIdentity::class);
+
+        $this->app->singleton(ClarityConnectionResolver::class);
+        $this->app->singleton(ClarityClient::class);
+        $this->app->singleton(ClarityResponseNormalizer::class);
+        $this->app->singleton(ClarityPersistence::class);
+        $this->app->singleton(ClarityCollector::class);
+        $this->app->singleton(InsightsManager::class);
     }
 
     public function boot(): void

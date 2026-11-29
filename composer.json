@@ -3,9 +3,26 @@
     "description": "A reusable Laravel analytics integration package for multiple websites and providers.",
     "type": "library",
     "license": "MIT",
+    "keywords": [
+        "laravel",
+        "analytics",
+        "insights",
+        "statistics",
+        "dashboard",
+        "reporting"
+    ],
+    "homepage": "https://github.com/nishtman1366/laravel-insights",
+    "support": {
+        "issues": "https://github.com/nishtman1366/laravel-insights/issues"
+    },
     "autoload": {
         "psr-4": {
             "Nishtman\\LaravelInsights\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Nishtman\\LaravelInsights\\Tests\\": "tests/"
         }
     },
     "authors": [
@@ -17,7 +34,11 @@
     "require": {
         "php": "^8.2",
         "illuminate/database": "^10.0|^11.0|^12.0|^13.0",
+        "illuminate/http": "^10.0|^11.0|^12.0|^13.0",
         "illuminate/support": "^10.0|^11.0|^12.0|^13.0"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.0|^11.0|^12.0"
     },
     "extra": {
         "laravel": {

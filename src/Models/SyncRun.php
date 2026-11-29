@@ -12,6 +12,9 @@ class SyncRun extends Model
     protected $fillable = [
         'provider_instance_id',
         'status',
+        'request_signature',
+        'request_num_of_days',
+        'request_dimensions',
         'requested_start',
         'requested_end',
         'collected_start',
@@ -39,6 +42,7 @@ class SyncRun extends Model
         'records_created' => 'integer',
         'records_updated' => 'integer',
         'retry_count' => 'integer',
+        'request_num_of_days' => 'integer',
     ];
 
     public function providerInstance(): BelongsTo

@@ -2,7 +2,7 @@
 
 Laravel Insights is a reusable Laravel package for configuring and storing analytics from multiple websites, Microsoft Clarity instances, and PostHog instances.
 
-Phase 2 adds the provider-independent database foundation. It does not make provider API requests, schedule collection, normalize external responses, or expose reporting endpoints.
+Phase 3 adds Microsoft Clarity Data Export API collection, normalization, persistence, and a reusable read API. PostHog collection is not implemented.
 
 ## Installation
 
@@ -51,7 +51,11 @@ Project and provider-instance identifiers are stable application-defined keys. T
                 'token' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_TOKEN'),
                 'host' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_HOST'),
                 'endpoints' => [
-                    'data' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_DATA_ENDPOINT'),
+                    'project_live_insights' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_ENDPOINT'),
+                ],
+                'request' => [
+                    'timeout' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_TIMEOUT', 30),
+                    'connect_timeout' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_CONNECT_TIMEOUT', 10),
                 ],
             ],
         ],
@@ -71,7 +75,78 @@ Project and provider-instance identifiers are stable application-defined keys. T
 ],
 ```
 
-Any number of website keys and provider instance keys may be added. Database synchronization logic is not implemented yet, so Phase 2 does not automatically copy configuration into the database or store credentials there.
+Any number of website keys and Clarity instance keys may be added. Clarity tokens remain configuration-only and are never stored in the database.
+
+Package-level Clarity defaults are configured under `providers.clarity`:
+
+```php
+'providers' => [
+    'clarity' => [
+        'host' => env('LARAVEL_INSIGHTS_CLARITY_HOST', 'https://www.clarity.ms'),
+        'endpoints' => [
+            'project_live_insights' => env(
+                'LARAVEL_INSIGHTS_CLARITY_PROJECT_LIVE_INSIGHTS_ENDPOINT',
+                '/export-data/api/v1/project-live-insights',
+            ),
+        ],
+        'request' => [
+            'timeout' => env('LARAVEL_INSIGHTS_CLARITY_TIMEOUT', 30),
+            'connect_timeout' => env('LARAVEL_INSIGHTS_CLARITY_CONNECT_TIMEOUT', 10),
+        ],
+    ],
+],
+```
+
+An individual instance may override `host`, `endpoints`, and `request` settings. Clarity authentication uses `Authorization: Bearer <token>`.
+
+## Clarity collection API
+
+The package exposes no routes or controllers. Host applications can use the manager from their own application services or controllers:
+
+```php
+use Nishtman\LaravelInsights\InsightsManager;
+use Nishtman\LaravelInsights\Providers\Clarity\Http\ClarityRequest;
+
+$clarity = app(InsightsManager::class)
+    ->website('website_1')
+    ->clarity('main');
+
+$result = $clarity->collect(new ClarityRequest(1, ['URL']));
+
+$pages = $clarity
+    ->pages()
+    ->dateRange($from, $to)
+    ->sortBy('pageviews', 'desc')
+    ->limit(20)
+    ->get();
+
+$behavior = $clarity
+    ->behavioral()
+    ->whereDimension('breakdown', 'os=Android')
+    ->get();
+```
+
+`InsightsManager::website()` and `WebsiteAnalytics::clarity()` select configured identifiers. The first selection creates or updates the non-secret website/provider-instance records needed by the package. Query results are Eloquent collections for advanced use, but ordinary consumers do not need to access models to build queries.
+
+Available query methods are `metrics()`, `pages()`, `behavioral()`, and `providerMetrics()`. They support `dateRange()`, `whereDimension()`, `sortBy()`, `limit()`, `get()`, and `first()` as appropriate. `pages()` returns common metric records linked to stored pages. `behavioral()` returns Clarity-specific extension metrics such as rage clicks, dead clicks, excessive scroll, quickback clicks, and script/error clicks.
+
+## Clarity request and response rules
+
+`ClarityRequest` validates the documented `numOfDays` values `1`, `2`, or `3` and the supported dimensions: `Browser`, `Device`, `Country/Region`, `OS`, `Source`, `Medium`, `Campaign`, `Channel`, and `URL`. No more than three dimensions may be sent, and no unsupported parameters are added.
+
+The client uses Laravel's HTTP client, configurable timeout values, the configured endpoint, and Bearer authentication. HTTP 401, 403, 429, network failures, invalid JSON, and invalid response structures become package exceptions without including the token in their messages.
+
+Clarity's response is a list of metric groups containing `metricName` and `information` rows. The normalizer converts numeric fields into common metric keys, canonicalizes URL dimensions without query strings or fragments, and stores Clarity-only behavioral metrics in `insights_clarity_metrics`. Invalid numeric values are rejected rather than changed to zero.
+
+The implementation makes one API request per `collect()` call. It does not loop over dimensions or paginate. It records request metadata and skips an identical successful request already made for the same provider instance on the current UTC day. It also refuses to send a request after ten requests have been recorded for that provider instance on the current UTC day.
+
+## Clarity snapshot limitations
+
+Clarity exports the previous 1–3 days as a rolling window and returns data in UTC. The package stores `period_start`, `period_end`, `collected_at`, `granularity = rolling`, and `observation_window_days`. It does not treat a rolling snapshot as an exact calendar day and does not sum overlapping snapshots.
+
+The additional `observation_window_days` migration is a compatibility change to the Phase 2 metric tables. The `record_hash` includes this value, so a one-day and three-day snapshot cannot accidentally be treated as the same record.
+
+See the [official Clarity Data Export API documentation](https://learn.microsoft.com/en-us/clarity/setup-and-installation/clarity-data-export-api) for the provider contract and quotas.
 
 ## Database architecture
 
@@ -98,7 +173,7 @@ ProviderInstance ----------> ClarityMetric / PostHogMetric
 
 `MetricRecord` stores a metric key such as `pageviews`, `unique_visitors`, `sessions`, `new_visitors`, `returning_visitors`, `engagement_time`, or `bounce_rate`. Its `dimension_type` and `dimension_key` support traffic sources, browsers, devices, geographic values, behavioral metrics, and future dimensions without a migration for every metric. Page metrics additionally use `page_id` and `scope_key`.
 
-The record stores `period_start`, `period_end`, `granularity`, and `collected_at` separately. This preserves the difference between the period represented by a provider response and the time that response was collected. The host application or future collector is responsible for converting provider timestamps into the configured reporting timezone before persistence.
+The record stores `period_start`, `period_end`, `granularity`, `observation_window_days`, and `collected_at` separately. This preserves the difference between the period represented by a provider response and the time that response was collected. Clarity rolling snapshots use `granularity = rolling` and record the requested window size. The host application or provider normalizer is responsible for timezone presentation; Clarity responses are stored using UTC boundaries.
 
 Pages store the canonical URL as text and a fixed-length `url_hash` for uniqueness. URL normalization is intentionally not performed by the package in this phase; future collectors should normalize query strings according to the host application's chosen policy before creating a page record.
 
@@ -106,7 +181,7 @@ Pages store the canonical URL as text and a fixed-length `url_hash` for uniquene
 
 Normalized records use a deterministic `record_hash` and a unique constraint on `(provider_instance_id, record_hash)`. This prevents a repeated collection of the same normalized metric period from creating duplicates while allowing the same metric identity to exist for different provider instances.
 
-The package registers `Nishtman\LaravelInsights\Support\RecordIdentity`, which produces the hash from the metric, dimension, scope, granularity, and period boundaries. Future persistence code should use it consistently. Provider-specific metric tables use the same idempotency strategy.
+The package registers `Nishtman\LaravelInsights\Support\RecordIdentity`, which produces the hash from the metric, dimension, scope, granularity, period boundaries, and optional observation window. Provider-specific metric tables use the same idempotency strategy.
 
 ## Provider-specific storage
 
@@ -131,4 +206,4 @@ Future collection components are expected to:
 5. Use deterministic record identities to make retries idempotent.
 6. Complete the `SyncRun` with collected ranges, counters, timestamps, and errors.
 
-No collection, scheduling, reporting, or dashboard implementation is included in this phase.
+Clarity collection is implemented in Phase 3. Scheduling, PostHog collection, reporting, and dashboard implementation remain outside this phase.

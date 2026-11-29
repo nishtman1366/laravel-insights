@@ -64,7 +64,11 @@ return [
         //             'token' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_TOKEN'),
         //             'host' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_HOST'),
         //             'endpoints' => [
-        //                 'data' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_DATA_ENDPOINT'),
+        //                 'project_live_insights' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_ENDPOINT'),
+        //             ],
+        //             'request' => [
+        //                 'timeout' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_TIMEOUT', 30),
+        //                 'connect_timeout' => env('LARAVEL_INSIGHTS_CLARITY_WEBSITE_1_MAIN_CONNECT_TIMEOUT', 10),
         //             ],
         //         ],
         //     ],

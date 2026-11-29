@@ -76,7 +76,8 @@ final class ClarityResponseNormalizer
                 $numericFields = 0;
 
                 foreach ($row as $field => $rawValue) {
-                    if ($this->isDimensionField((string) $field, $request) || $field === 'Page Title') {
+                    if ($this->isDimensionField((string) $field, $request)
+                        || (is_string($field) && strcasecmp($field, 'Page Title') === 0)) {
                         continue;
                     }
 
@@ -147,18 +148,24 @@ final class ClarityResponseNormalizer
 
     /**
      * @param array<string, mixed> $row
-     * @return array<string, string>
+     * @return array<string, string|null>
      */
     private function dimensions(array $row, ClarityRequest $request): array
     {
         $dimensions = [];
 
         foreach ($request->dimensions as $dimension) {
-            $value = $row[$dimension] ?? null;
+            $responseKey = $this->responseKey($row, $dimension);
+            $value = $responseKey === null ? null : $row[$responseKey];
 
-            if (! is_scalar($value) || trim((string) $value) === '') {
+            if ($value === null || (is_string($value) && trim($value) === '')) {
+                $dimensions[$this->canonicalDimension($dimension)] = null;
+                continue;
+            }
+
+            if (! is_scalar($value)) {
                 throw new ClarityNormalizationException(
-                    sprintf('Clarity response row is missing dimension %s.', $dimension),
+                    sprintf('Clarity response dimension %s has an invalid value.', $dimension),
                 );
             }
 
@@ -177,10 +184,15 @@ final class ClarityResponseNormalizer
             return null;
         }
 
-        $url = $row['URL'] ?? null;
+        $responseKey = $this->responseKey($row, 'URL');
+        $url = $responseKey === null ? null : $row[$responseKey];
+
+        if ($url === null || (is_string($url) && trim($url) === '')) {
+            return null;
+        }
 
         if (! is_string($url) || trim($url) === '') {
-            throw new ClarityNormalizationException('Clarity URL dimension is empty.');
+            throw new ClarityNormalizationException('Clarity URL dimension has an invalid value.');
         }
 
         return $this->canonicalUrl($url);
@@ -191,8 +203,11 @@ final class ClarityResponseNormalizer
      */
     private function pageTitle(array $row): ?string
     {
-        return is_scalar($row['Page Title'] ?? null) && trim((string) $row['Page Title']) !== ''
-            ? trim((string) $row['Page Title'])
+        $responseKey = $this->responseKey($row, 'Page Title');
+        $title = $responseKey === null ? null : $row[$responseKey];
+
+        return is_scalar($title) && trim((string) $title) !== ''
+            ? trim((string) $title)
             : null;
     }
 
@@ -214,19 +229,26 @@ final class ClarityResponseNormalizer
 
     private function isDimensionField(string $field, ClarityRequest $request): bool
     {
-        return in_array($field, $request->dimensions, true);
+        foreach ($request->dimensions as $dimension) {
+            if (strcasecmp($field, $dimension) === 0) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function canonicalDimension(string $dimension): string
     {
-        return match ($dimension) {
-            'Country/Region' => 'country',
+        return match (strtolower($dimension)) {
+            'url' => 'url',
+            'country/region' => 'country',
             default => Str::snake($dimension),
         };
     }
 
     /**
-     * @param array<string, string> $dimensions
+     * @param array<string, string|null> $dimensions
      */
     private function dimensionKey(array $dimensions): string
     {
@@ -234,19 +256,46 @@ final class ClarityResponseNormalizer
             return 'overall';
         }
 
-        return implode('|', array_map(
-            static fn (string $key, string $value): string => $key.'='.trim($value),
-            array_keys($dimensions),
-            $dimensions,
-        ));
+        $parts = [];
+
+        foreach ($dimensions as $key => $value) {
+            // An empty value is the stable package representation of a
+            // missing/null dimension; the literal string "null" is never
+            // introduced into persisted analytics data.
+            $parts[] = $key.'='.($value === null ? '' : trim($value));
+        }
+
+        return implode('|', $parts);
     }
 
     /**
-     * @param array<string, string> $dimensions
+     * @param array<string, string|null> $dimensions
      */
     private function dimensionLabel(array $dimensions): ?string
     {
-        return $dimensions === [] ? null : implode(' / ', array_values($dimensions));
+        $values = array_values(array_filter(
+            $dimensions,
+            static fn (?string $value): bool => $value !== null && $value !== '',
+        ));
+
+        return $values === [] ? null : implode(' / ', $values);
+    }
+
+    /**
+     * Find a response key without changing the requested API dimension name.
+     * Clarity has returned variants such as URL and Url in different payloads.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function responseKey(array $row, string $requestedKey): ?string
+    {
+        foreach (array_keys($row) as $responseKey) {
+            if (is_string($responseKey) && strcasecmp($responseKey, $requestedKey) === 0) {
+                return $responseKey;
+            }
+        }
+
+        return null;
     }
 
     private function numericValue(mixed $value): int|float|null

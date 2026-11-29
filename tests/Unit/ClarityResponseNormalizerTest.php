@@ -57,4 +57,52 @@ final class ClarityResponseNormalizerTest extends TestCase
             new ClarityRequest(),
         );
     }
+
+    #[Test]
+    public function it_matches_dimension_keys_case_insensitively(): void
+    {
+        $longUrl = 'https://example.test/'.str_repeat('%D9%85%D8%AD%D8%B5%D9%88%D9%84-', 35);
+        $data = (new ClarityResponseNormalizer())->normalize(
+            [[
+                'metricName' => 'Traffic',
+                'information' => [[
+                    'Url' => $longUrl,
+                    'source' => 'search',
+                    'totalSessionCount' => '9',
+                ]],
+            ]],
+            new ClarityRequest(1, ['URL', 'Source']),
+        );
+
+        self::assertSame(9, $data->metrics[0]->value);
+        self::assertSame($longUrl, $data->metrics[0]->pageUrl);
+        self::assertStringContainsString('url=', $data->metrics[0]->dimensionKey);
+        self::assertStringContainsString('source=search', $data->metrics[0]->dimensionKey);
+        self::assertGreaterThan(191, strlen($data->metrics[0]->dimensionKey));
+    }
+
+    #[Test]
+    public function it_keeps_valid_metrics_when_dimensions_are_null_empty_or_missing(): void
+    {
+        $data = (new ClarityResponseNormalizer())->normalize(
+            [[
+                'metricName' => 'Traffic',
+                'information' => [
+                    ['URL' => null, 'Source' => '', 'totalSessionCount' => '3'],
+                    ['totalSessionCount' => '4'],
+                ],
+            ]],
+            new ClarityRequest(1, ['URL', 'Source', 'Campaign']),
+        );
+
+        self::assertCount(2, $data->metrics);
+        self::assertNull($data->metrics[0]->pageUrl);
+        self::assertStringNotContainsString('null', $data->metrics[0]->dimensionKey);
+        self::assertStringNotContainsString('unknown', $data->metrics[1]->dimensionKey);
+        self::assertStringContainsString('url=', $data->metrics[1]->dimensionKey);
+        self::assertSame(7, array_sum(array_map(
+            static fn ($metric): int|float => $metric->value,
+            $data->metrics,
+        )));
+    }
 }

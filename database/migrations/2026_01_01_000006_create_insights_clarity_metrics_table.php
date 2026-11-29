@@ -13,7 +13,7 @@ return new class extends Migration
             $table->unsignedBigInteger('provider_instance_id');
             $table->string('metric_key', 100);
             $table->string('dimension_type', 50)->default('overall');
-            $table->string('dimension_key', 191)->default('overall');
+            $table->string('dimension_key', 1024)->default('overall');
             $table->decimal('metric_value', 20, 6);
             $table->string('unit', 32)->nullable();
             $table->dateTime('period_start');

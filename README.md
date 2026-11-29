@@ -138,6 +138,8 @@ The client uses Laravel's HTTP client, configurable timeout values, the configur
 
 Clarity's response is a list of metric groups containing `metricName` and `information` rows. The normalizer converts numeric fields into common metric keys, canonicalizes URL dimensions without query strings or fragments, and stores Clarity-only behavioral metrics in `insights_clarity_metrics`. Invalid numeric values are rejected rather than changed to zero.
 
+Response dimension keys are matched case-insensitively, so `URL`, `Url`, and other capitalization variants resolve to the requested `URL` dimension. Null, empty, or absent requested dimensions are represented as empty components in the normalized dimension key; they are not converted to the strings `null`, `undefined`, or `unknown`, and they do not invalidate an otherwise valid metric row.
+
 The implementation makes one API request per `collect()` call. It does not loop over dimensions or paginate. It records request metadata and skips an identical successful request already made for the same provider instance on the current UTC day. It also refuses to send a request after ten requests have been recorded for that provider instance on the current UTC day.
 
 ## Clarity snapshot limitations
@@ -193,7 +195,9 @@ Raw provider responses are not stored in Phase 2. This avoids making raw payload
 
 The migrations use Laravel's schema abstraction, portable strings, decimals, timestamps, text fields, foreign keys, and fixed-length hashes. They do not use JSON querying, enums, generated columns, vendor-specific SQL, or database-specific indexes.
 
-Long URL values are kept in a text column and indexed through a 64-character hash. Other indexed strings are deliberately bounded to remain compatible with MariaDB 10.3 and utf8mb4 index-length limits. The package does not change the host database charset, collation, or server configuration.
+Long page URLs remain in text columns and are indexed through fixed-length hashes. External dimension keys, labels, provider hosts, and external identifiers use 1024-character unindexed columns; their idempotency constraints continue to use fixed-length hashes rather than long composite indexes. This avoids utf8mb4 index-length problems on MariaDB 10.3 while supporting percent-encoded and multilingual dimension values. The package does not change the host database charset, collation, or server configuration.
+
+The forward migration `2026_01_01_000010_widen_insights_external_values` updates existing installations. The original migrations use the widened definitions for fresh installations.
 
 ## Intended future workflow
 

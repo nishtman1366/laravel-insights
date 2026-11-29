@@ -152,6 +152,33 @@ final class ClarityCollectionTest extends TestCase
         self::assertSame('rate_limited', SyncRun::query()->latest('id')->value('status'));
     }
 
+    #[Test]
+    public function it_persists_long_case_variant_dimension_values_without_truncation(): void
+    {
+        $longUrl = 'https://site-a.test/'.str_repeat('%D9%85%D8%AD%D8%B5%D9%88%D9%84-', 35);
+        $this->http = new Factory();
+        $this->http->fake(fn () => Factory::response([
+            [
+                'metricName' => 'Traffic',
+                'information' => [[
+                    'Url' => $longUrl,
+                    'totalSessionCount' => '8',
+                ]],
+            ],
+        ]));
+
+        $collector = $this->collector();
+        $first = $collector->collect('site_a', 'main', new ClarityRequest(1, ['URL']));
+        $second = $collector->collect('site_a', 'main', new ClarityRequest(1, ['URL']));
+        $record = MetricRecord::query()->firstOrFail();
+
+        self::assertFalse($first->skipped);
+        self::assertTrue($second->skipped);
+        self::assertGreaterThan(191, strlen($record->dimension_key));
+        self::assertSame(1, MetricRecord::query()->count());
+        self::assertSame(1, SyncRun::query()->where('status', 'completed')->count());
+    }
+
     private function collector(): ClarityCollector
     {
         $config = $this->app->make('config');

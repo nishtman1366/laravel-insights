@@ -28,6 +28,8 @@ Examples of common metric keys include:
 
 Traffic sources, page metrics, browser/device values, geographic values, and behavioral metrics are represented as dimensions and/or page associations. New metric keys do not require schema changes.
 
+Dimension keys and labels are stored in unindexed 1024-character columns. Page URLs remain text values with a fixed-length URL hash for uniqueness, and normalized metric idempotency continues to use `record_hash`. This accommodates long percent-encoded URLs and dimension combinations without putting long utf8mb4 values into unique or composite indexes.
+
 ## Periods and collection time
 
 Every metric record stores both the represented interval (`period_start` and `period_end`) and the collection timestamp (`collected_at`). `granularity` is a portable string such as `hourly`, `daily`, `weekly`, `monthly`, or `custom`.

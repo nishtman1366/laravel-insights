@@ -13,8 +13,8 @@ return new class extends Migration
             $table->unsignedBigInteger('website_id');
             $table->string('provider', 64);
             $table->string('identifier', 100);
-            $table->string('external_identifier', 191)->nullable();
-            $table->string('host', 191)->nullable();
+            $table->string('external_identifier', 1024)->nullable();
+            $table->string('host', 1024)->nullable();
             $table->boolean('enabled')->default(true);
             $table->dateTime('last_successful_sync_at')->nullable();
             $table->timestamps();

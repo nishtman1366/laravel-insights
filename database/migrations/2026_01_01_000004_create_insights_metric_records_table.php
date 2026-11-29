@@ -15,8 +15,8 @@ return new class extends Migration
             $table->unsignedBigInteger('page_id')->nullable();
             $table->string('metric_key', 100);
             $table->string('dimension_type', 50)->default('overall');
-            $table->string('dimension_key', 191)->default('overall');
-            $table->string('dimension_label', 191)->nullable();
+            $table->string('dimension_key', 1024)->default('overall');
+            $table->string('dimension_label', 1024)->nullable();
             $table->string('scope_key', 191)->default('global');
             $table->decimal('metric_value', 20, 6);
             $table->string('unit', 32)->nullable();

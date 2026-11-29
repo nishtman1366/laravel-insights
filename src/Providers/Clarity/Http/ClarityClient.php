@@ -47,6 +47,7 @@ final class ClarityClient
         try {
             $response = $this->http
                 ->withToken($token)
+                ->withHeaders(['Content-Type' => 'application/json'])
                 ->acceptJson()
                 ->timeout($timeout)
                 ->connectTimeout($connectTimeout)
@@ -97,7 +98,32 @@ final class ClarityClient
             $defaults = [];
         }
 
-        return array_replace_recursive($defaults, $instanceConfiguration);
+        return $this->mergeConfiguration($defaults, $instanceConfiguration);
+    }
+
+    /**
+     * Environment variables that are not set resolve to null. Null instance
+     * overrides should not erase package-level transport defaults.
+     *
+     * @param array<string, mixed> $defaults
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private function mergeConfiguration(array $defaults, array $overrides): array
+    {
+        foreach ($overrides as $key => $value) {
+            if ($value === null) {
+                continue;
+            }
+
+            if (is_array($value) && is_array($defaults[$key] ?? null)) {
+                $defaults[$key] = $this->mergeConfiguration($defaults[$key], $value);
+            } else {
+                $defaults[$key] = $value;
+            }
+        }
+
+        return $defaults;
     }
 
     /**

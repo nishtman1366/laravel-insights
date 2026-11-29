@@ -16,7 +16,7 @@ final class RecordIdentity
         DateTimeInterface $periodEnd,
         ?int $observationWindowDays = null,
     ): string {
-        return hash('sha256', implode("\0", [
+        $identity = [
             $metricKey,
             $dimensionType,
             $dimensionKey,
@@ -24,7 +24,12 @@ final class RecordIdentity
             $granularity,
             $periodStart->format('Y-m-d H:i:sP'),
             $periodEnd->format('Y-m-d H:i:sP'),
-            $observationWindowDays === null ? '' : (string) $observationWindowDays,
-        ]));
+        ];
+
+        if ($observationWindowDays !== null) {
+            $identity[] = (string) $observationWindowDays;
+        }
+
+        return hash('sha256', implode("\0", $identity));
     }
 }

@@ -12,6 +12,7 @@ use Nishtman\LaravelInsights\Models\ClarityMetric;
 use Nishtman\LaravelInsights\Models\MetricRecord;
 use Nishtman\LaravelInsights\Models\ProviderInstance;
 use Nishtman\LaravelInsights\Models\SyncRun;
+use Nishtman\LaravelInsights\Exceptions\ClarityRateLimitException;
 use Nishtman\LaravelInsights\Providers\Clarity\ClarityCollector;
 use Nishtman\LaravelInsights\Providers\Clarity\ClarityConnectionResolver;
 use Nishtman\LaravelInsights\Providers\Clarity\Data\ClarityPersistence;
@@ -122,6 +123,33 @@ final class ClarityCollectionTest extends TestCase
         self::assertSame(1, SyncRun::query()->count());
         self::assertSame(1, MetricRecord::query()->count());
         self::assertSame(1, ClarityMetric::query()->count());
+    }
+
+    #[Test]
+    public function it_records_and_blocks_requests_after_the_daily_limit(): void
+    {
+        $collector = $this->collector();
+        $collector->collect('site_a', 'main', new ClarityRequest(1, ['URL']));
+        $providerId = ProviderInstance::query()->where('identifier', 'main')->value('id');
+        $startedAt = new \DateTimeImmutable('today', new \DateTimeZone('UTC'));
+
+        for ($index = 0; $index < 9; $index++) {
+            SyncRun::query()->create([
+                'provider_instance_id' => $providerId,
+                'status' => 'failed',
+                'started_at' => $startedAt,
+                'api_requests' => 1,
+            ]);
+        }
+
+        try {
+            $collector->collect('site_a', 'main', new ClarityRequest(2, ['OS']));
+            self::fail('Expected Clarity rate-limit exception was not thrown.');
+        } catch (ClarityRateLimitException $exception) {
+            self::assertStringContainsString('daily request limit', $exception->getMessage());
+        }
+
+        self::assertSame('rate_limited', SyncRun::query()->latest('id')->value('status'));
     }
 
     private function collector(): ClarityCollector

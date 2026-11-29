@@ -51,7 +51,7 @@ final class ClarityConnectionResolver
         }
 
         $providerDefaults = $this->config->get('laravel-insights.providers.clarity', []);
-        $resolvedConfiguration = array_replace_recursive(
+        $resolvedConfiguration = $this->mergeConfiguration(
             is_array($providerDefaults) ? $providerDefaults : [],
             $instance,
         );
@@ -84,5 +84,27 @@ final class ClarityConnectionResolver
         }
 
         return new ClarityConnection($website, $provider, $resolvedConfiguration);
+    }
+
+    /**
+     * @param array<string, mixed> $defaults
+     * @param array<string, mixed> $overrides
+     * @return array<string, mixed>
+     */
+    private function mergeConfiguration(array $defaults, array $overrides): array
+    {
+        foreach ($overrides as $key => $value) {
+            if ($value === null) {
+                continue;
+            }
+
+            if (is_array($value) && is_array($defaults[$key] ?? null)) {
+                $defaults[$key] = $this->mergeConfiguration($defaults[$key], $value);
+            } else {
+                $defaults[$key] = $value;
+            }
+        }
+
+        return $defaults;
     }
 }

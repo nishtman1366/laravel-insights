@@ -4,6 +4,7 @@ namespace Nishtman\LaravelInsights\Providers\Clarity;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Nishtman\LaravelInsights\Exceptions\ClarityPersistenceException;
 use Nishtman\LaravelInsights\Exceptions\ClarityRateLimitException;
 use Nishtman\LaravelInsights\Models\SyncRun;
 use Nishtman\LaravelInsights\Providers\Clarity\Data\ClarityCollectionResult;
@@ -35,41 +36,48 @@ final class ClarityCollector
         $requestSignature = $this->requestSignature($request);
         $dayStart = $now->setTime(0, 0, 0);
 
-        $existing = SyncRun::query()
-            ->where('provider_instance_id', $connection->providerInstance->getKey())
-            ->where('request_signature', $requestSignature)
-            ->where('status', 'completed')
-            ->where('started_at', '>=', $dayStart)
-            ->latest('completed_at')
-            ->first();
+        try {
+            $existing = SyncRun::query()
+                ->where('provider_instance_id', $connection->providerInstance->getKey())
+                ->where('request_signature', $requestSignature)
+                ->where('status', 'completed')
+                ->where('started_at', '>=', $dayStart)
+                ->latest('completed_at')
+                ->first();
 
-        if ($existing !== null) {
-            return new ClarityCollectionResult(
-                syncRun: $existing,
-                data: null,
-                persistence: null,
-                skipped: true,
+            if ($existing !== null) {
+                return new ClarityCollectionResult(
+                    syncRun: $existing,
+                    data: null,
+                    persistence: null,
+                    skipped: true,
+                );
+            }
+
+            $dailyRequests = (int) SyncRun::query()
+                ->where('provider_instance_id', $connection->providerInstance->getKey())
+                ->where('started_at', '>=', $dayStart)
+                ->where('api_requests', '>', 0)
+                ->sum('api_requests');
+
+            $periodStart = $now->modify('-'.$request->numOfDays.' days');
+            $syncRun = SyncRun::query()->create([
+                'provider_instance_id' => $connection->providerInstance->getKey(),
+                'status' => 'running',
+                'request_signature' => $requestSignature,
+                'request_num_of_days' => $request->numOfDays,
+                'request_dimensions' => json_encode($request->dimensions, JSON_THROW_ON_ERROR),
+                'requested_start' => $periodStart,
+                'requested_end' => $now,
+                'started_at' => $now,
+                'api_requests' => 0,
+            ]);
+        } catch (Throwable $exception) {
+            throw new ClarityPersistenceException(
+                'Clarity synchronization metadata could not be created.',
+                previous: $exception,
             );
         }
-
-        $dailyRequests = (int) SyncRun::query()
-            ->where('provider_instance_id', $connection->providerInstance->getKey())
-            ->where('started_at', '>=', $dayStart)
-            ->where('api_requests', '>', 0)
-            ->sum('api_requests');
-
-        $periodStart = $now->modify('-'.$request->numOfDays.' days');
-        $syncRun = SyncRun::query()->create([
-            'provider_instance_id' => $connection->providerInstance->getKey(),
-            'status' => 'running',
-            'request_signature' => $requestSignature,
-            'request_num_of_days' => $request->numOfDays,
-            'request_dimensions' => json_encode($request->dimensions, JSON_THROW_ON_ERROR),
-            'requested_start' => $periodStart,
-            'requested_end' => $now,
-            'started_at' => $now,
-            'api_requests' => 0,
-        ]);
 
         if ($dailyRequests >= self::DAILY_REQUEST_LIMIT) {
             $syncRun->update([

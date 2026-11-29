@@ -130,17 +130,18 @@ final class ClarityPersistence
 
         $normalizedAt = new DateTimeImmutable('now', new DateTimeZone('UTC'));
 
-        $page = Page::query()->updateOrCreate(
-            [
-                'website_id' => $connection->website->getKey(),
-                'url_hash' => hash('sha256', $metric->pageUrl),
-            ],
-            [
-                'canonical_url' => $metric->pageUrl,
-                'title' => $metric->pageTitle,
-                'normalized_at' => $normalizedAt,
-            ],
-        );
+        $page = Page::query()->firstOrNew([
+            'website_id' => $connection->website->getKey(),
+            'url_hash' => hash('sha256', $metric->pageUrl),
+        ]);
+        $page->canonical_url = $metric->pageUrl;
+        $page->normalized_at = $normalizedAt;
+
+        if ($metric->pageTitle !== null) {
+            $page->title = $metric->pageTitle;
+        }
+
+        $page->save();
 
         return (int) $page->getKey();
     }

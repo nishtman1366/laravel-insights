@@ -212,15 +212,22 @@ $analytics = app(InsightsManager::class)
 $available = $analytics->presets()->all();
 $result = $analytics->preset('most_visited_pages')->collect();
 $rows = $result->rows();
+
+// Optional: collect a selected coverage set through the same pipeline.
+$results = $analytics->collectPresets([
+    'overall_traffic',
+    'most_visited_pages',
+    'utm_performance',
+]);
 ```
 
-The built-in preset IDs are `overall_traffic`, `new_returning_visitors`, `most_visited_pages`, and `utm_performance`. Each definition exposes a stable `id`, `name`, `description`, `fields`, and `limitations`. Preset execution uses the same Query API client, synchronization records, normalizer, common metric persistence, provider-specific persistence, and idempotency as custom `PostHogRequest` collection.
+The built-in preset IDs are `overall_traffic`, `new_returning_visitors`, `most_visited_pages`, and `utm_performance`. Each definition exposes a stable `id`, `name`, `description`, `fields`, and `limitations`. Preset execution uses the same Query API client, synchronization records, normalizer, common metric persistence, provider-specific persistence, and idempotency as custom `PostHogRequest` collection. `collectPresets()` is an explicit opt-in convenience for running several selected presets; each preset remains a separate bounded Query API request and result.
 
 Preset host filtering uses `projects.<website>.url` and extracts its hostname. If that differs from the host stored in PostHog, set `website_host` on the PostHog provider instance. The host is safely encoded as a HogQL string literal; it is not concatenated from an unescaped request value. The configured PostHog API `host` remains separate from the website event host.
 
 Preset queries use the configured one-day collection window by default and bounded limits of 50 or fewer rows where applicable. New/returning classification is based on the first retained pageview in PostHog history, so PostHog retention limits can make the classification incomplete for older visitors. These presets are collection helpers, not a date-filtering or reporting engine.
 
-Preset `collect()` calls are collection operations: results are normalized and stored in the existing metric tables with query-hash and snapshot metadata. A repeated same-day call skips the API request but returns rows reconstructed from the stored PostHog extension records. Empty valid results complete without creating metric records. The package returns a `PostHogPresetResult`; host applications do not need to parse the raw PostHog response.
+Preset `collect()` calls are collection operations: results are normalized and stored in the existing metric tables with query-hash and snapshot metadata. A repeated same-day call skips the API request but returns rows reconstructed from the stored PostHog extension records. Empty valid results complete without creating metric records. Completed PostHog synchronization metadata records the result row count, returned columns, normalized metric count, and whether the result was empty; it does not store the raw response. The package returns a `PostHogPresetResult`; host applications do not need to parse the raw PostHog response.
 
 ## Clarity snapshot limitations
 

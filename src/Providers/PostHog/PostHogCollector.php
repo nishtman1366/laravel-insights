@@ -11,6 +11,7 @@ use Nishtman\LaravelInsights\Models\SyncRun;
 use Nishtman\LaravelInsights\Providers\PostHog\Data\PostHogCollectionResult;
 use Nishtman\LaravelInsights\Providers\PostHog\Data\PostHogPersistence;
 use Nishtman\LaravelInsights\Providers\PostHog\Data\PostHogResponseNormalizer;
+use Nishtman\LaravelInsights\Providers\PostHog\Data\NormalizedPostHogData;
 use Nishtman\LaravelInsights\Providers\PostHog\Http\PostHogClient;
 use Nishtman\LaravelInsights\Providers\PostHog\Http\PostHogRequest;
 use Throwable;
@@ -93,6 +94,7 @@ final class PostHogCollector
 
             $syncRun->update([
                 'status' => 'completed',
+                'request_dimensions' => $this->completedRequestMetadata($syncRun->request_dimensions, $data),
                 'collected_start' => $data->periodStart,
                 'collected_end' => $data->periodEnd,
                 'completed_at' => $now,
@@ -183,6 +185,29 @@ final class PostHogCollector
     private function requestSignature(PostHogRequest $request): string
     {
         return hash('sha256', json_encode($request->payload(), JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Keep the original request metadata and add a compact result summary.
+     * The summary makes a successful empty Query API response observable
+     * without storing the provider payload or any credential material.
+     *
+     * @param string|null $metadata
+     */
+    private function completedRequestMetadata(?string $metadata, NormalizedPostHogData $data): string
+    {
+        $decoded = $metadata === null ? [] : json_decode($metadata, true);
+
+        if (! is_array($decoded)) {
+            $decoded = [];
+        }
+
+        $decoded['result_rows'] = $data->rowCount;
+        $decoded['result_columns'] = $data->columns;
+        $decoded['normalized_metrics'] = count($data->metrics);
+        $decoded['empty_result'] = $data->rowCount === 0;
+
+        return json_encode($decoded, JSON_THROW_ON_ERROR);
     }
 
     private function markFailed(SyncRun $syncRun, Throwable $exception, DateTimeImmutable $now): void

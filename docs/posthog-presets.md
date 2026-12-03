@@ -19,6 +19,8 @@ foreach ($result->rows() as $row) {
 
 `presets()->all()` returns metadata definitions. Each definition contains `id`, `name`, `description`, `fields`, and `limitations`. `preset($id)->request()` exposes the generated `PostHogRequest` for advanced inspection. `preset($id)->collect()` executes it through the normal PostHog collection pipeline and returns a `PostHogPresetResult`.
 
+For a deliberate coverage run, use `collectPresets([...])` on `PostHogAnalytics`. It returns an array keyed by preset ID and executes each selected preset through that same pipeline. This is intentionally opt-in: each preset is a separate Query API request, so callers should select only the reports needed for the collection cycle.
+
 Unknown preset IDs raise `PostHogInvalidRequestException`.
 
 ## Execution and storage
@@ -30,6 +32,8 @@ Preset metrics are written to the existing `insights_metric_records` table. They
 If the same preset query is executed again successfully during the same UTC day, no HTTP request or duplicate persistence occurs. The package reconstructs the previously stored normalized rows from `insights_posthog_metrics`, so `rows()` remains usable and `skipped()` is `true`. If the same query is intentionally run for a new period, changed values update the same logical snapshot when the identity is unchanged; a different time window creates a distinct snapshot identity. Different websites and provider instances remain isolated. A valid empty result completes successfully and creates no metric records.
 
 The returned `PostHogPresetResult` is the host-facing result object. Its `preset` property contains definition metadata, `rows()` returns stable output aliases, `skipped()` reports idempotent reuse, and `collection` exposes synchronization context for advanced callers. Host applications do not need to parse PostHog’s HTTP response structure.
+
+For completed PostHog runs, `insights_sync_runs.request_dimensions` retains the request identity and adds a compact result summary: `result_rows`, `result_columns`, `normalized_metrics`, and `empty_result`. An empty result is a valid completed query with no persisted metric records; it is not treated as a collection failure.
 
 ## Preset catalog
 

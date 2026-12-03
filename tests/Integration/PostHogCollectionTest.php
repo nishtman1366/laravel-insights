@@ -195,7 +195,50 @@ final class PostHogCollectionTest extends TestCase
             'pages_per_session' => 2.0,
         ], $result->rows()[0]);
         self::assertSame('completed', $result->collection->syncRun->status);
+        $metadata = json_decode((string) $result->collection->syncRun->request_dimensions, true);
+        self::assertSame(1, $metadata['result_rows']);
+        self::assertSame(4, $metadata['normalized_metrics']);
+        self::assertFalse($metadata['empty_result']);
         self::assertSame(4, MetricRecord::query()->count());
+    }
+
+    #[Test]
+    public function it_collects_selected_presets_through_the_existing_pipeline(): void
+    {
+        $this->http = new Factory();
+        $this->http->fake(function ($request) {
+            if (str_contains($request->data()['query']['query'], 'total_pageviews')) {
+                return Factory::response([
+                    'columns' => ['total_pageviews', 'unique_visitors', 'total_sessions', 'pages_per_session'],
+                    'results' => [['12', '8', '6', '2.0']],
+                ]);
+            }
+
+            return Factory::response([
+                'columns' => ['page_path', 'views_count', 'unique_users'],
+                'results' => [['/home', '10', '7']],
+            ]);
+        });
+
+        $config = $this->app->make('config');
+        $analyticsConfiguration = new ConfigAnalyticsConfiguration($config);
+        $connection = (new PostHogConnectionResolver($analyticsConfiguration, $config))
+            ->resolve('site_a', 'main');
+        $analytics = new PostHogAnalytics(
+            connection: $connection,
+            collector: $this->collector(),
+            presetCatalog: new PostHogPresetCatalog(),
+            websiteKey: 'site_a',
+            instanceKey: 'main',
+        );
+
+        $results = $analytics->collectPresets(['overall_traffic', 'most_visited_pages']);
+
+        self::assertSame(['overall_traffic', 'most_visited_pages'], array_keys($results));
+        self::assertSame(12, $results['overall_traffic']->rows()[0]['total_pageviews']);
+        self::assertSame('/home', $results['most_visited_pages']->rows()[0]['page_path']);
+        self::assertSame(2, SyncRun::query()->where('status', 'completed')->count());
+        self::assertSame(6, MetricRecord::query()->count());
     }
 
     #[Test]
@@ -308,6 +351,10 @@ final class PostHogCollectionTest extends TestCase
 
         self::assertSame([], $result->rows());
         self::assertSame('completed', $result->collection->syncRun->status);
+        $metadata = json_decode((string) $result->collection->syncRun->request_dimensions, true);
+        self::assertSame(0, $metadata['result_rows']);
+        self::assertSame(['page_path', 'views_count', 'unique_users'], $metadata['result_columns']);
+        self::assertTrue($metadata['empty_result']);
         self::assertSame(0, MetricRecord::query()->count());
         self::assertSame(0, PostHogMetric::query()->count());
     }

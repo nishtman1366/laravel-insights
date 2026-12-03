@@ -43,6 +43,30 @@ final class ClarityResponseNormalizerTest extends TestCase
     }
 
     #[Test]
+    public function it_canonicalizes_clarity_page_views_and_distinct_users(): void
+    {
+        $data = (new ClarityResponseNormalizer())->normalize(
+            [[
+                'metricName' => 'Traffic',
+                'information' => [[
+                    'Pages Views' => '14',
+                    'Distinct User Count' => '9',
+                ]],
+            ]],
+            new ClarityRequest(),
+        );
+
+        self::assertSame(['pageviews', 'unique_visitors'], array_map(
+            static fn ($metric): string => $metric->metricKey,
+            $data->metrics,
+        ));
+        self::assertSame([14, 9], array_map(
+            static fn ($metric): int|float => $metric->value,
+            $data->metrics,
+        ));
+    }
+
+    #[Test]
     public function it_does_not_convert_invalid_values_to_zero(): void
     {
         $this->expectException(ClarityNormalizationException::class);

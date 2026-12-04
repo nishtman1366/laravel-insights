@@ -57,9 +57,9 @@ final class ClarityResponseNormalizer
             foreach ($metricGroup['information'] as $row) {
                 $rowCount++;
 
-                if ($rowCount > 1000) {
+                if ($rowCount > 10000) {
                     throw new ClarityResponseException(
-                        'Clarity returned more than its documented maximum of 1,000 rows.',
+                        'Clarity returned more than its documented maximum of 10,000 rows.',
                     );
                 }
 

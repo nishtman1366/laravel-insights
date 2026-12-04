@@ -17,6 +17,7 @@ use Nishtman\LaravelInsights\Providers\PostHog\Data\PostHogPersistence;
 use Nishtman\LaravelInsights\Providers\PostHog\Data\PostHogResponseNormalizer;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogCollector;
 use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPresetCatalog;
+use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogHistoryQuery;
 use Nishtman\LaravelInsights\Support\AnalyticsProviderRegistry;
 use Nishtman\LaravelInsights\Support\ConfigAnalyticsConfiguration;
 use Nishtman\LaravelInsights\Support\RecordIdentity;
@@ -56,6 +57,7 @@ final class LaravelInsightsServiceProvider extends ServiceProvider
         $this->app->singleton(PostHogPersistence::class);
         $this->app->singleton(PostHogCollector::class);
         $this->app->singleton(PostHogPresetCatalog::class);
+        $this->app->singleton(PostHogHistoryQuery::class);
         $this->app->singleton(InsightsManager::class);
     }
 

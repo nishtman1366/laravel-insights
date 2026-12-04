@@ -35,27 +35,77 @@ final class PostHogCollector
         $request ??= $this->defaultRequest($connection->configuration);
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
         $periodStart = $this->periodStart($now, $connection->configuration);
-        $requestSignature = $this->requestSignature($request);
-        $queryHash = hash('sha256', $request->query);
         $dayStart = $now->setTime(0, 0, 0);
 
-        try {
-            $existing = SyncRun::query()
-                ->where('provider_instance_id', $connection->providerInstance->getKey())
-                ->where('request_signature', $requestSignature)
-                ->where('status', 'completed')
-                ->where('started_at', '>=', $dayStart)
-                ->latest('completed_at')
-                ->first();
+        return $this->collectWindow(
+            websiteKey: $websiteKey,
+            instanceKey: $instanceKey,
+            request: $request,
+            periodStart: $periodStart,
+            periodEnd: $now,
+            granularity: 'snapshot',
+            skipSince: $dayStart,
+        );
+    }
 
-            if ($existing !== null) {
-                return new PostHogCollectionResult(
-                    syncRun: $existing,
-                    data: null,
-                    persistence: null,
-                    skipped: true,
-                    cachedRows: $this->persistence->cachedRows($connection, $existing),
-                );
+    public function collectWindow(
+        string $websiteKey,
+        string $instanceKey,
+        PostHogRequest $request,
+        DateTimeImmutable $periodStart,
+        DateTimeImmutable $periodEnd,
+        string $granularity = '3h',
+        ?DateTimeImmutable $skipSince = null,
+    ): PostHogCollectionResult {
+        $connection = $this->connections->resolve($websiteKey, $instanceKey);
+        $periodStart = $periodStart->setTimezone(new DateTimeZone('UTC'));
+        $periodEnd = $periodEnd->setTimezone(new DateTimeZone('UTC'));
+
+        if ($periodEnd <= $periodStart) {
+            throw new PostHogConfigurationException('PostHog collection windows must end after they start.');
+        }
+
+        return $this->collectResolved(
+            connection: $connection,
+            request: $request,
+            periodStart: $periodStart,
+            periodEnd: $periodEnd,
+            granularity: $granularity,
+            skipSince: $skipSince,
+        );
+    }
+
+    private function collectResolved(
+        PostHogConnection $connection,
+        PostHogRequest $request,
+        DateTimeImmutable $periodStart,
+        DateTimeImmutable $periodEnd,
+        string $granularity,
+        ?DateTimeImmutable $skipSince,
+    ): PostHogCollectionResult {
+        $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $requestSignature = $this->requestSignature($request);
+        $queryHash = hash('sha256', $request->query);
+
+        try {
+            if ($skipSince !== null) {
+                $existingQuery = SyncRun::query()
+                    ->where('provider_instance_id', $connection->providerInstance->getKey())
+                    ->where('request_signature', $requestSignature)
+                    ->where('status', 'completed')
+                    ->where('started_at', '>=', $skipSince);
+
+                $existing = $existingQuery->latest('completed_at')->first();
+
+                if ($existing !== null) {
+                    return new PostHogCollectionResult(
+                        syncRun: $existing,
+                        data: null,
+                        persistence: null,
+                        skipped: true,
+                        cachedRows: $this->persistence->cachedRows($connection, $existing),
+                    );
+                }
             }
 
             $syncRun = SyncRun::query()->create([
@@ -66,9 +116,10 @@ final class PostHogCollector
                     'provider' => 'posthog',
                     'query_name' => $request->name,
                     'query_hash' => $queryHash,
+                    'granularity' => $granularity,
                 ], JSON_THROW_ON_ERROR),
                 'requested_start' => $periodStart,
-                'requested_end' => $now,
+                'requested_end' => $periodEnd,
                 'started_at' => $now,
                 'api_requests' => 0,
             ]);
@@ -86,11 +137,17 @@ final class PostHogCollector
                 payload: $payload,
                 request: $request,
                 periodStart: $periodStart,
-                periodEnd: $now,
+                periodEnd: $periodEnd,
                 collectedAt: $now,
                 maxRows: $this->maxRows($connection->configuration),
             );
-            $persistence = $this->persistence->persist($connection, $data, $queryHash);
+            $persistence = $this->persistence->persist(
+                connection: $connection,
+                data: $data,
+                queryHash: $queryHash,
+                granularity: $granularity,
+                scopePrefix: $granularity === 'snapshot' ? null : 'history:posthog:'.$granularity,
+            );
 
             $syncRun->update([
                 'status' => 'completed',

@@ -7,6 +7,8 @@ use Illuminate\Database\DatabaseServiceProvider;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Application;
 use Illuminate\Http\Client\Factory;
+use DateTimeImmutable;
+use DateTimeZone;
 use Illuminate\Support\Facades\Facade;
 use Nishtman\LaravelInsights\Models\MetricRecord;
 use Nishtman\LaravelInsights\Models\PostHogMetric;
@@ -21,6 +23,7 @@ use Nishtman\LaravelInsights\Providers\PostHog\PostHogCollector;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogConnectionResolver;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogAnalytics;
 use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPresetCatalog;
+use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogHistoryQuery;
 use Nishtman\LaravelInsights\Support\ConfigAnalyticsConfiguration;
 use Nishtman\LaravelInsights\Support\MetricRecordWriter;
 use Nishtman\LaravelInsights\Support\RecordIdentity;
@@ -200,6 +203,37 @@ final class PostHogCollectionTest extends TestCase
         self::assertSame(4, $metadata['normalized_metrics']);
         self::assertFalse($metadata['empty_result']);
         self::assertSame(4, MetricRecord::query()->count());
+    }
+
+    #[Test]
+    public function it_persists_a_history_interval_and_updates_it_on_repeat(): void
+    {
+        $this->http = new Factory();
+        $this->http->fake(fn () => Factory::response([
+            'columns' => ['total_pageviews', 'unique_visitors', 'total_sessions', 'pages_per_session'],
+            'results' => [['12', '8', '6', '2.0']],
+        ]));
+
+        $config = $this->app->make('config');
+        $analyticsConfiguration = new ConfigAnalyticsConfiguration($config);
+        $connection = (new PostHogConnectionResolver($analyticsConfiguration, $config))
+            ->resolve('site_a', 'main');
+        $start = new DateTimeImmutable('2026-12-03 09:00:00', new DateTimeZone('UTC'));
+        $end = new DateTimeImmutable('2026-12-03 12:00:00', new DateTimeZone('UTC'));
+        $request = (new PostHogHistoryQuery())->request($connection, $start, $end);
+        $collector = $this->collector();
+
+        $first = $collector->collectWindow('site_a', 'main', $request, $start, $end);
+        $second = $collector->collectWindow('site_a', 'main', $request, $start, $end);
+
+        self::assertFalse($first->skipped);
+        self::assertFalse($second->skipped);
+        self::assertSame(4, MetricRecord::query()->count());
+        self::assertSame(4, PostHogMetric::query()->count());
+        self::assertSame(4, MetricRecord::query()->where('granularity', '3h')->count());
+        self::assertSame('2026-12-03 09:00:00', MetricRecord::query()->min('period_start'));
+        self::assertSame('2026-12-03 12:00:00', MetricRecord::query()->max('period_end'));
+        self::assertSame(4, $second->persistence?->recordsUpdated);
     }
 
     #[Test]

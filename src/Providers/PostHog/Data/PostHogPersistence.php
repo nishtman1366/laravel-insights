@@ -25,9 +25,13 @@ final class PostHogPersistence
         PostHogConnection $connection,
         NormalizedPostHogData $data,
         string $queryHash,
+        string $granularity = 'snapshot',
+        ?string $scopePrefix = null,
     ): PostHogPersistenceResult {
+        $scopePrefix ??= 'query:'.$queryHash;
+
         try {
-            return $this->database->transaction(function () use ($connection, $data, $queryHash): PostHogPersistenceResult {
+            return $this->database->transaction(function () use ($connection, $data, $queryHash, $granularity, $scopePrefix): PostHogPersistenceResult {
                 $common = $this->writer->write(
                     website: $connection->website,
                     providerInstance: $connection->providerInstance,
@@ -46,21 +50,21 @@ final class PostHogPersistence
                     periodStart: $data->periodStart,
                     periodEnd: $data->periodEnd,
                     collectedAt: $data->collectedAt,
-                    granularity: 'snapshot',
-                    scopePrefix: 'query:'.$queryHash,
+                    granularity: $granularity,
+                    scopePrefix: $scopePrefix,
                 );
 
                 $providerCreated = 0;
                 $providerUpdated = 0;
 
                 foreach ($data->metrics as $metric) {
-                    $scopeKey = 'query:'.$queryHash.'|'.$metric->scopeKey;
+                    $scopeKey = $scopePrefix.'|'.$metric->scopeKey;
                     $recordHash = $this->recordIdentity->hash(
                         $metric->metricKey,
                         $metric->dimensionType,
                         $metric->dimensionKey,
                         $scopeKey,
-                        'snapshot',
+                        $granularity,
                         $data->periodStart,
                         $data->periodEnd,
                     );
@@ -77,7 +81,7 @@ final class PostHogPersistence
                             'metric_value' => $metric->value,
                             'period_start' => $data->periodStart,
                             'period_end' => $data->periodEnd,
-                            'granularity' => 'snapshot',
+                            'granularity' => $granularity,
                             'collected_at' => $data->collectedAt,
                             'query_hash' => $queryHash,
                             'metadata' => $this->metadata($metric, $queryHash),

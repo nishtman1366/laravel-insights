@@ -2,12 +2,15 @@
 
 namespace Nishtman\LaravelInsights\Providers\PostHog;
 
+use DateTimeImmutable;
+use DateTimeInterface;
 use Nishtman\LaravelInsights\Providers\PostHog\Data\PostHogCollectionResult;
 use Nishtman\LaravelInsights\Providers\PostHog\Http\PostHogRequest;
 use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPreset;
 use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPresetCatalog;
 use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPresetRegistry;
 use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPresetResult;
+use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogHistoryQuery;
 use Nishtman\LaravelInsights\Exceptions\PostHogInvalidRequestException;
 
 final class PostHogAnalytics
@@ -18,12 +21,34 @@ final class PostHogAnalytics
         private readonly PostHogPresetCatalog $presetCatalog,
         private readonly string $websiteKey,
         private readonly string $instanceKey,
+        private readonly ?PostHogHistoryQuery $historyQuery = null,
     ) {
     }
 
     public function collect(?PostHogRequest $request = null): PostHogCollectionResult
     {
         return $this->collector->collect($this->websiteKey, $this->instanceKey, $request);
+    }
+
+    public function collectHistory(
+        DateTimeInterface $periodStart,
+        DateTimeInterface $periodEnd,
+    ): PostHogCollectionResult {
+        $historyQuery = $this->historyQuery ?? new PostHogHistoryQuery();
+        $request = $historyQuery->request($this->connection, $periodStart, $periodEnd);
+
+        return $this->collector->collectWindow(
+            websiteKey: $this->websiteKey,
+            instanceKey: $this->instanceKey,
+            request: $request,
+            periodStart: $periodStart instanceof DateTimeImmutable
+                ? $periodStart
+                : DateTimeImmutable::createFromInterface($periodStart),
+            periodEnd: $periodEnd instanceof DateTimeImmutable
+                ? $periodEnd
+                : DateTimeImmutable::createFromInterface($periodEnd),
+            granularity: '3h',
+        );
     }
 
     /**

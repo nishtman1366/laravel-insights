@@ -237,6 +237,128 @@ final class PostHogCollectionTest extends TestCase
     }
 
     #[Test]
+    public function it_reuses_a_historical_unique_visitor_aggregate_without_querying_again(): void
+    {
+        $calls = 0;
+        $this->http = new Factory();
+        $this->http->fake(function () use (&$calls) {
+            $calls++;
+
+            return Factory::response([
+                'columns' => ['unique_visitors'],
+                'results' => [['7']],
+            ]);
+        });
+
+        $config = $this->app->make('config');
+        $analyticsConfiguration = new ConfigAnalyticsConfiguration($config);
+        $connection = (new PostHogConnectionResolver($analyticsConfiguration, $config))
+            ->resolve('site_a', 'main');
+        $analytics = new PostHogAnalytics(
+            connection: $connection,
+            collector: $this->collector(),
+            presetCatalog: new PostHogPresetCatalog(),
+            websiteKey: 'site_a',
+            instanceKey: 'main',
+        );
+        $start = new DateTimeImmutable('2026-11-01 00:00:00', new DateTimeZone('UTC'));
+        $end = new DateTimeImmutable('2026-11-02 00:00:00', new DateTimeZone('UTC'));
+
+        $first = $analytics->aggregateUniqueVisitors($start, $end);
+        $second = $analytics->aggregateUniqueVisitors($start, $end);
+
+        self::assertTrue($first->available);
+        self::assertSame(7, $first->value);
+        self::assertTrue($first->queried);
+        self::assertFalse($second->queried);
+        self::assertSame(7, $second->value);
+        self::assertSame(1, $calls);
+        self::assertSame(1, MetricRecord::query()->where('granularity', 'range')->count());
+    }
+
+    #[Test]
+    public function it_refreshes_the_same_unique_visitor_aggregate_when_the_range_includes_today(): void
+    {
+        $calls = 0;
+        $this->http = new Factory();
+        $this->http->fake(function () use (&$calls) {
+            $calls++;
+
+            return Factory::response([
+                'columns' => ['unique_visitors'],
+                'results' => [[(string) ($calls === 1 ? 7 : 9)]],
+            ]);
+        });
+
+        $config = $this->app->make('config');
+        $analyticsConfiguration = new ConfigAnalyticsConfiguration($config);
+        $connection = (new PostHogConnectionResolver($analyticsConfiguration, $config))
+            ->resolve('site_a', 'main');
+        $analytics = new PostHogAnalytics(
+            connection: $connection,
+            collector: $this->collector(),
+            presetCatalog: new PostHogPresetCatalog(),
+            websiteKey: 'site_a',
+            instanceKey: 'main',
+        );
+        $end = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        $start = $end->modify('-1 day');
+
+        $first = $analytics->aggregateUniqueVisitors($start, $end);
+        $second = $analytics->aggregateUniqueVisitors($start, $end);
+
+        self::assertSame(7, $first->value);
+        self::assertSame(9, $second->value);
+        self::assertTrue($second->refreshed);
+        self::assertSame(2, $calls);
+        self::assertSame(1, MetricRecord::query()->where('granularity', 'range')->count());
+    }
+
+    #[Test]
+    public function it_persists_page_and_traffic_source_breakdowns_for_a_history_interval(): void
+    {
+        $this->http = new Factory();
+        $this->http->fake(function ($request) {
+            $name = $request->data()['query']['name'] ?? '';
+
+            if ($name === 'laravel-insights.history.3h.pages') {
+                return Factory::response([
+                    'columns' => ['page_path', 'views_count', 'unique_users'],
+                    'results' => [['/home', '12', '8']],
+                ]);
+            }
+
+            return Factory::response([
+                'columns' => ['utm_source', 'utm_medium', 'utm_campaign', 'unique_visitors', 'sessions'],
+                'results' => [['google', 'organic', 'none', '6', '7']],
+            ]);
+        });
+
+        $config = $this->app->make('config');
+        $analyticsConfiguration = new ConfigAnalyticsConfiguration($config);
+        $connection = (new PostHogConnectionResolver($analyticsConfiguration, $config))
+            ->resolve('site_a', 'main');
+        $analytics = new PostHogAnalytics(
+            connection: $connection,
+            collector: $this->collector(),
+            presetCatalog: new PostHogPresetCatalog(),
+            websiteKey: 'site_a',
+            instanceKey: 'main',
+        );
+        $start = new DateTimeImmutable('2026-11-01 09:00:00', new DateTimeZone('UTC'));
+        $end = new DateTimeImmutable('2026-11-01 12:00:00', new DateTimeZone('UTC'));
+
+        $results = $analytics->collectHistoryBreakdowns($start, $end);
+
+        self::assertCount(2, $results);
+        self::assertSame(4, MetricRecord::query()->count());
+        self::assertSame(1, MetricRecord::query()->where('dimension_type', 'breakdown')->where('metric_key', 'pageviews')->count());
+        self::assertSame(2, MetricRecord::query()->where('dimension_key', 'page_path=/home')->count());
+        self::assertSame(2, MetricRecord::query()->where('dimension_key', 'utm_source=google|utm_medium=organic|utm_campaign=none')->count());
+        self::assertSame('3h', MetricRecord::query()->value('granularity'));
+    }
+
+    #[Test]
     public function it_collects_selected_presets_through_the_existing_pipeline(): void
     {
         $this->http = new Factory();

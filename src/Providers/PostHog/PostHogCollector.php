@@ -3,6 +3,7 @@
 namespace Nishtman\LaravelInsights\Providers\PostHog;
 
 use DateTimeImmutable;
+use DateTimeInterface;
 use DateTimeZone;
 use Nishtman\LaravelInsights\Exceptions\PostHogConfigurationException;
 use Nishtman\LaravelInsights\Exceptions\PostHogRateLimitException;
@@ -56,6 +57,7 @@ final class PostHogCollector
         DateTimeImmutable $periodEnd,
         string $granularity = '3h',
         ?DateTimeImmutable $skipSince = null,
+        ?string $scopePrefix = null,
     ): PostHogCollectionResult {
         $connection = $this->connections->resolve($websiteKey, $instanceKey);
         $periodStart = $periodStart->setTimezone(new DateTimeZone('UTC'));
@@ -72,6 +74,7 @@ final class PostHogCollector
             periodEnd: $periodEnd,
             granularity: $granularity,
             skipSince: $skipSince,
+            scopePrefix: $scopePrefix,
         );
     }
 
@@ -82,6 +85,7 @@ final class PostHogCollector
         DateTimeImmutable $periodEnd,
         string $granularity,
         ?DateTimeImmutable $skipSince,
+        ?string $scopePrefix,
     ): PostHogCollectionResult {
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
         $requestSignature = $this->requestSignature($request);
@@ -146,7 +150,7 @@ final class PostHogCollector
                 data: $data,
                 queryHash: $queryHash,
                 granularity: $granularity,
-                scopePrefix: $granularity === 'snapshot' ? null : 'history:posthog:'.$granularity,
+                scopePrefix: $scopePrefix ?? ($granularity === 'snapshot' ? null : 'history:posthog:'.$granularity),
             );
 
             $syncRun->update([
@@ -172,6 +176,28 @@ final class PostHogCollector
 
             throw $exception;
         }
+    }
+
+    public function findPersistedRecord(
+        PostHogConnection $connection,
+        string $metricKey,
+        string $dimensionType,
+        string $dimensionKey,
+        string $scopePrefix,
+        string $granularity,
+        DateTimeInterface $periodStart,
+        DateTimeInterface $periodEnd,
+    ): ?\Nishtman\LaravelInsights\Models\MetricRecord {
+        return $this->persistence->findRecord(
+            connection: $connection,
+            metricKey: $metricKey,
+            dimensionType: $dimensionType,
+            dimensionKey: $dimensionKey,
+            scopePrefix: $scopePrefix,
+            granularity: $granularity,
+            periodStart: $periodStart,
+            periodEnd: $periodEnd,
+        );
     }
 
     /**

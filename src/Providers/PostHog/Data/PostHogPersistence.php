@@ -3,6 +3,7 @@
 namespace Nishtman\LaravelInsights\Providers\PostHog\Data;
 
 use Illuminate\Database\DatabaseManager;
+use DateTimeInterface;
 use Nishtman\LaravelInsights\Exceptions\PostHogPersistenceException;
 use Nishtman\LaravelInsights\Models\PostHogMetric;
 use Nishtman\LaravelInsights\Models\SyncRun;
@@ -104,6 +105,33 @@ final class PostHogPersistence
                 previous: $exception,
             );
         }
+    }
+
+    public function findRecord(
+        PostHogConnection $connection,
+        string $metricKey,
+        string $dimensionType,
+        string $dimensionKey,
+        string $scopePrefix,
+        string $granularity,
+        DateTimeInterface $periodStart,
+        DateTimeInterface $periodEnd,
+    ): ?\Nishtman\LaravelInsights\Models\MetricRecord {
+        $scopeKey = $scopePrefix.'|global';
+        $recordHash = $this->recordIdentity->hash(
+            metricKey: $metricKey,
+            dimensionType: $dimensionType,
+            dimensionKey: $dimensionKey,
+            scopeKey: $scopeKey,
+            granularity: $granularity,
+            periodStart: $periodStart,
+            periodEnd: $periodEnd,
+        );
+
+        return \Nishtman\LaravelInsights\Models\MetricRecord::query()
+            ->where('provider_instance_id', $connection->providerInstance->getKey())
+            ->where('record_hash', $recordHash)
+            ->first();
     }
 
     /**

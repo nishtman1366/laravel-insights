@@ -3,6 +3,7 @@
 namespace Nishtman\LaravelInsights;
 
 use Illuminate\Support\ServiceProvider;
+use Nishtman\LaravelInsights\Console\Commands\AggregateUniqueVisitorsCommand;
 use Nishtman\LaravelInsights\Contracts\AnalyticsConfiguration;
 use Nishtman\LaravelInsights\Providers\Clarity\ClarityCollector;
 use Nishtman\LaravelInsights\Providers\Clarity\ClarityConnectionResolver;
@@ -18,6 +19,7 @@ use Nishtman\LaravelInsights\Providers\PostHog\Data\PostHogResponseNormalizer;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogCollector;
 use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPresetCatalog;
 use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogHistoryQuery;
+use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogUniqueVisitorQuery;
 use Nishtman\LaravelInsights\Support\AnalyticsProviderRegistry;
 use Nishtman\LaravelInsights\Support\ConfigAnalyticsConfiguration;
 use Nishtman\LaravelInsights\Support\RecordIdentity;
@@ -58,6 +60,7 @@ final class LaravelInsightsServiceProvider extends ServiceProvider
         $this->app->singleton(PostHogCollector::class);
         $this->app->singleton(PostHogPresetCatalog::class);
         $this->app->singleton(PostHogHistoryQuery::class);
+        $this->app->singleton(PostHogUniqueVisitorQuery::class);
         $this->app->singleton(InsightsManager::class);
     }
 
@@ -68,6 +71,10 @@ final class LaravelInsightsServiceProvider extends ServiceProvider
         if (! $this->app->runningInConsole()) {
             return;
         }
+
+        $this->commands([
+            AggregateUniqueVisitorsCommand::class,
+        ]);
 
         $this->publishes([
             __DIR__.'/../config/laravel-insights.php' => config_path('laravel-insights.php'),

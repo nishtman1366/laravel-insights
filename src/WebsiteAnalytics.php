@@ -10,6 +10,7 @@ use Nishtman\LaravelInsights\Providers\PostHog\PostHogCollector;
 use Nishtman\LaravelInsights\Providers\PostHog\PostHogConnectionResolver;
 use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogPresetCatalog;
 use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogHistoryQuery;
+use Nishtman\LaravelInsights\Providers\PostHog\Query\PostHogUniqueVisitorQuery;
 
 final class WebsiteAnalytics
 {
@@ -21,6 +22,7 @@ final class WebsiteAnalytics
         private readonly PostHogCollector $postHogCollector,
         private readonly PostHogPresetCatalog $postHogPresetCatalog,
         private readonly ?PostHogHistoryQuery $postHogHistoryQuery = null,
+        private readonly ?PostHogUniqueVisitorQuery $postHogUniqueVisitorQuery = null,
     ) {
     }
 
@@ -43,6 +45,7 @@ final class WebsiteAnalytics
             websiteKey: $this->websiteKey,
             instanceKey: $instanceKey,
             historyQuery: $this->postHogHistoryQuery,
+            uniqueVisitorQuery: $this->postHogUniqueVisitorQuery,
         );
     }
 }
